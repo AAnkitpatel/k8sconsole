@@ -22,6 +22,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 - Assistant replies to a conversation started from elsewhere in the app no longer lose their first streamed event.
 
+### Security
+- Electron 43.8.1, which distrusts the compromised eMudhra intermediate certificates.
+- `ws` 8.23.1 (used for pod exec, port forwarding and ECS Exec), fixing memory exhaustion through unbounded automatic pong replies (GHSA-37g9-w4hg-h9qr).
+
 ## [1.4.0] - 2026-10-30
 
 ### Added
