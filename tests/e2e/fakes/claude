@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+// Stand-in for the Claude Code CLI in E2E runs. Speaks the stream-json protocol K8sConsole uses and calls the
+// K8sConsole tool server it is given with --mcp-config, so the whole provider path runs without a real model.
+const args = process.argv.slice(2);
+const arg = (f) => args[args.indexOf(f) + 1];
+if (args.includes('--version')) {
+  console.log('0.0.0 (E2E stand-in)');
+  process.exit(0);
+}
+const server = JSON.parse(arg('--mcp-config')).mcpServers.k8sconsole;
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+const rpc = async (method, params) => (await (await fetch(server.url, { method: 'POST', headers: { ...server.headers, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json()).result;
+let buf = '';
+process.stdin.on('data', async (d) => {
+  buf += d;
+  let i;
+  while ((i = buf.indexOf('\n')) >= 0) {
+    const line = buf.slice(0, i);
+    buf = buf.slice(i + 1);
+    const m = JSON.parse(line);
+    if (m.type === 'control_request') {
+      out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id } });
+      continue;
+    }
+    if (m.type !== 'user') continue;
+    out({ type: 'system', subtype: 'init', tools: (await rpc('tools/list', {})).tools.map((t) => `mcp__k8sconsole__${t.name}`) });
+    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__k8sconsole__cluster_issues', input: { namespace: 'k8sc-demo' } }] } });
+    const res = await rpc('tools/call', { name: 'cluster_issues', arguments: { namespace: 'k8sc-demo' } });
+    const issues = JSON.parse(res.content[0].text).issues ?? [];
+    const top = issues[0];
+    const text = `Through Claude Code: ${issues.length} issue${issues.length === 1 ? '' : 's'} found.${top ? ` The worst is ${top.title} on ${top.target?.kind} ${top.target?.name}.` : ''}`;
+    out({ type: 'stream_event', event: { type: 'message_start' } });
+    for (const part of text.match(/.{1,20}/g)) out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: part } } });
+    out({ type: 'result', subtype: 'success', is_error: false, result: text });
+  }
+});

@@ -13,12 +13,14 @@ import { ExecSessions, LogStreams } from './kube/streams';
 import { PortForwardManager } from './kube/portforward';
 import { readMetrics } from './kube/metrics';
 import { findExecutable, HelmClient } from './helm';
+import { findClaudeCode } from './executables';
 import { MonitorCollector } from './kube/monitor';
 import { TerminalManager, type ClusterBinding, type TerminalChannel } from './terminal';
 import { buildSuggestions } from './terminal-setup';
 import Anthropic from '@anthropic-ai/sdk';
 import { randomUUID } from 'node:crypto';
 import { Assistant } from './assistant';
+import { ClaudeCodeAssistant } from './claude-code';
 import { FeatureService, redactChangeForAssistant } from './features';
 import type { AssistantStatus } from '../shared/types';
 import { AwsWorkspace } from './aws/controller';
@@ -28,12 +30,18 @@ import { arnName, type AwsConnectRequest } from '../shared/ecs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ExtensionStore, clusterCost, extensionFindings, gitopsAction, imageInventory, listGitOps, trivyScan } from './platform';
 import { McpServer, newMcpToken } from './mcp';
+import { ConfirmBroker, runWriteTool, validateWriteInput, WRITE_TOOL_NAMES, WRITE_TOOLS } from './mcp-write';
 import { READ_ONLY_TOOLS, runAssistantTool, validateToolInput, type AssistantToolHost } from './assistant';
 import { isValidImageRef, type ImageScan } from '../shared/images';
 import type { GitOpsAction } from '../shared/gitops';
 import { ChangeTracker } from './changes';
 import { addDebugContainer, clusterIssues, listCertificates, ObjectSearch, setImages } from './insights';
 import type { ChangeQuery, ChangeTrackerStatus } from '../shared/changes';
+import { collectUpgradeImpact } from './upgrade';
+import { networkPath } from './netpath';
+import { Integrations } from './integrations';
+import type { HistoryRange, OpenCostWindow } from '../shared/integrations';
+import { parseMinor } from '../shared/deprecations';
 
 export interface Dialogs {
   pickFile(): Promise<string | null>;
@@ -102,6 +110,9 @@ export class AppController {
   private mcpError: string | undefined;
   private readonly mcpCalls: Array<{ at: number; tool: string; ok: boolean }> = [];
   private changes: ChangeTracker | null = null;
+  private readonly claudeCode: ClaudeCodeAssistant;
+  private integ: Integrations | null = null;
+  private readonly confirm = new ConfirmBroker((e) => this.deps.emit('mcp:confirm', e));
   private readonly search = new ObjectSearch(() => this.requireSession().rest, () => this.requireSession().discovery);
 
   constructor(private readonly deps: ControllerDeps) {
@@ -134,6 +145,15 @@ export class AppController {
       model: () => this.settings.get().assistantModel,
       effort: () => this.settings.get().assistantEffort,
     });
+    this.claudeCode = new ClaudeCodeAssistant({
+      binary: () => this.claudeCodePath(),
+      host: this.assistantHost(),
+      emit: (e) => deps.emit('assistant:event', e),
+      model: () => this.settings.get().assistantModel,
+      effort: () => this.settings.get().assistantEffort,
+      workDir: join(deps.userDataDir, 'claude-code'),
+      version: deps.appInfo().version,
+    });
     this.terminals = new TerminalManager((d) => deps.emit('terminal:data', d), { home: deps.home, autosuggestPlugin: deps.autosuggestPlugin });
     this.watcher = new KubeconfigWatcher((reason) => {
       this.refreshSources();
@@ -146,8 +166,8 @@ export class AppController {
 
   // ---- MCP server ----
 
-  private mcpToken(): string {
-    const file = join(this.deps.userDataDir, 'mcp-token');
+  private mcpToken(kind: 'read' | 'write' = 'read'): string {
+    const file = join(this.deps.userDataDir, kind === 'write' ? 'mcp-write-token' : 'mcp-token');
     try {
       const t = readFileSync(file, 'utf8').trim();
       if (/^[A-Za-z0-9_-]{32,}$/.test(t)) return t;
@@ -164,7 +184,11 @@ export class AppController {
     await this.mcp?.stop();
     this.mcp = null;
     this.mcpError = undefined;
-    if (rotate) writeFileSync(join(this.deps.userDataDir, 'mcp-token'), newMcpToken() + '\n', { mode: 0o600 });
+    this.confirm.denyAll();
+    if (rotate) {
+      writeFileSync(join(this.deps.userDataDir, 'mcp-token'), newMcpToken() + '\n', { mode: 0o600 });
+      writeFileSync(join(this.deps.userDataDir, 'mcp-write-token'), newMcpToken() + '\n', { mode: 0o600 });
+    }
     const st = this.settings.get();
     if (!st.mcpEnabled) return;
     const host = this.assistantHost() as AssistantToolHost;
@@ -175,6 +199,18 @@ export class AppController {
       tools: () => READ_ONLY_TOOLS,
       validate: (name, input) => validateToolInput(name, input),
       call: (name, input) => runAssistantTool(host, name, input),
+      write: st.mcpWriteEnabled
+        ? {
+            token: this.mcpToken('write'),
+            tools: () => [...READ_ONLY_TOOLS, ...WRITE_TOOLS],
+            validate: (name, input) => ((WRITE_TOOL_NAMES as readonly string[]).includes(name) ? validateWriteInput(name, input) : validateToolInput(name, input)),
+            call: (name, input) => {
+              if (!(WRITE_TOOL_NAMES as readonly string[]).includes(name)) return runAssistantTool(host, name, input);
+              const s = this.requireSession();
+              return runWriteTool({ rest: s.rest, discovery: s.discovery, defaultNamespace: s.defaultNamespace }, this.confirm, name, input);
+            },
+          }
+        : undefined,
       onCall: (tool, ok) => {
         this.mcpCalls.unshift({ at: Date.now(), tool, ok });
         this.mcpCalls.length = Math.min(this.mcpCalls.length, 50);
@@ -191,7 +227,17 @@ export class AppController {
 
   private mcpStatus() {
     const st = this.settings.get();
-    return { enabled: st.mcpEnabled, running: !!this.mcp?.running, url: `http://127.0.0.1:${st.mcpPort}/mcp`, token: this.mcpToken(), error: this.mcpError, calls: this.mcpCalls.slice(0, 20) };
+    return {
+      enabled: st.mcpEnabled,
+      running: !!this.mcp?.running,
+      url: `http://127.0.0.1:${st.mcpPort}/mcp`,
+      token: this.mcpToken(),
+      writeEnabled: st.mcpWriteEnabled,
+      writeUrl: `http://127.0.0.1:${st.mcpPort}/mcp/write`,
+      writeToken: st.mcpWriteEnabled ? this.mcpToken('write') : undefined,
+      error: this.mcpError,
+      calls: this.mcpCalls.slice(0, 20),
+    };
   }
 
   /** Images used by ECS services (from their task definitions). */
@@ -305,6 +351,8 @@ export class AppController {
     this.changes?.stop();
     this.changes = null;
     this.search.clear();
+    this.integ = null;
+    this.confirm.denyAll();
     if (this.session) this.portForwards.stopForContext(this.session.contextId);
     this.session = null;
     this.setStatus({ contextId: null, state: 'disconnected', error: undefined, namespaces: [], canListNamespaces: false });
@@ -336,12 +384,27 @@ export class AppController {
     });
   }
 
+  private integrations(): Integrations {
+    const s = this.requireSession();
+    this.integ ??= new Integrations(s.rest, s.discovery, () => this.settings.get());
+    return this.integ;
+  }
+
+  private async upgradeImpact(target: string, namespace?: string) {
+    const s = this.requireSession();
+    const current = this.status.serverVersion;
+    if (!parseMinor(current)) throw new Error('The cluster version is not known');
+    if (!/^v?\d+\.\d+(\.\d+)?$/.test(target)) throw new Error('Target must be a Kubernetes version such as 1.33');
+    return collectUpgradeImpact(s.rest, s.discovery, current!, target, namespace && isValidName(namespace) ? namespace : undefined);
+  }
+
   shutdown(): void {
     this.disconnect();
     this.portForwards.stopAll();
     this.terminals.stopAll();
     this.aws.disconnect();
     void this.mcp?.stop();
+    this.claudeCode.shutdown();
     this.watcher.close();
   }
 
@@ -390,6 +453,24 @@ export class AppController {
           const r = await listCertificates(s.rest, s.discovery, ns && isValidName(ns) ? ns : undefined);
           return { notes: r.notes, certificates: r.certificates.slice(0, 100), certManager: r.certManager.slice(0, 100) };
         },
+        upgrade: async (target: string) => {
+          const r = await this.upgradeImpact(target);
+          return { from: r.from, to: r.to, steps: r.steps, counts: r.counts, notes: r.notes, findings: r.findings.slice(0, 60).map(({ id: _id, ...f }) => f) };
+        },
+        prometheus: async (query: string, minutes?: number) => {
+          const series = await this.integrations().query(query, minutes ? minutes * 60 : undefined);
+          // Keep results small: at most 30 series, and at most 60 points each (evenly sampled).
+          return series.slice(0, 30).map((x) => ({ labels: x.labels, points: x.points.length > 60 ? x.points.filter((_, i) => i % Math.ceil(x.points.length / 60) === 0) : x.points }));
+        },
+        openCost: async (window: string, aggregate: string) => {
+          const r = await this.integrations().openCost(window as OpenCostWindow, aggregate as 'namespace');
+          return { ...r, lines: r.lines.slice(0, 40) };
+        },
+        networkPath: async (req: Parameters<typeof networkPath>[2]) => {
+          const s = this.requireSession();
+          const r = await networkPath(s.rest, s.discovery, req);
+          return { ...r, results: r.results.slice(0, 10) };
+        },
         images: async (ns?: string) => {
           const s = this.requireSession();
           const r = await imageInventory(s.rest, s.discovery, ns, findExecutable('trivy', undefined), this.imageScans);
@@ -403,10 +484,23 @@ export class AppController {
     };
   }
 
+  private claudeCodePath(): string | null {
+    return findClaudeCode(this.deps.home, this.settings.get().claudeCodePath || undefined);
+  }
+
+  private assistantEngine(): Pick<Assistant, 'send' | 'stop'> {
+    return this.settings.get().assistantProvider === 'claude-code' ? this.claudeCode : this.assistant;
+  }
+
   private assistantStatus(): AssistantStatus {
+    const st = this.settings.get();
     const stored = this.deps.secretStore?.get();
     const source = stored ? 'stored-key' : process.env.ANTHROPIC_API_KEY ? 'environment' : 'none';
-    return { configured: source !== 'none', source, secureStorage: !!this.deps.secretStore?.available(), model: this.settings.get().assistantModel };
+    if (st.assistantProvider === 'claude-code') {
+      const path = this.claudeCodePath();
+      return { configured: !!path, provider: 'claude-code', claudeCodePath: path, source, secureStorage: !!this.deps.secretStore?.available(), model: st.assistantModel };
+    }
+    return { configured: source !== 'none', provider: 'api', source, secureStorage: !!this.deps.secretStore?.available(), model: st.assistantModel };
   }
 
   private assistantClient(): Anthropic | null {
@@ -462,6 +556,7 @@ export class AppController {
       const out = this.settings.update(patch);
       if (patch && ('kubeconfigFiles' in patch || 'kubeconfigFolders' in patch)) this.refreshSources();
       if (patch && 'changeTracking' in patch) this.applyChangeTracking();
+      if (patch && ('metricsIntegrations' in patch || 'prometheusService' in patch || 'openCostService' in patch)) this.integ?.invalidate();
       return out;
     },
 
@@ -636,10 +731,13 @@ export class AppController {
       if (!message.trim()) return;
       this.activeConversation = conversation;
       // Runs in the background; progress arrives as assistant:event.
-      void this.assistant.send(conversation, message, context ? String(context).slice(0, 4000) : undefined);
+      void this.assistantEngine().send(conversation, message, context ? String(context).slice(0, 4000) : undefined);
     },
-    'assistant:stop': (id) => this.assistant.stop(String(id)),
-    'assistant:reset': (id) => this.assistant.reset(String(id)),
+    'assistant:stop': (id) => this.assistantEngine().stop(String(id)),
+    'assistant:reset': (id) => {
+      this.assistant.reset(String(id));
+      this.claudeCode.reset(String(id));
+    },
 
     'monitor:start': () => {
       const s = this.requireSession();
@@ -799,6 +897,14 @@ export class AppController {
     'action:setImage': (ref, ns, name, changes, dryRun) => setImages(this.requireSession().rest, this.validateRef(ref), String(ns), String(name), Array.isArray(changes) ? changes.map((c) => ({ container: String(c?.container), image: String(c?.image), init: !!c?.init })) : [], !!dryRun),
     'action:debugPod': (ns, pod, target, image) => addDebugContainer(this.requireSession().rest, String(ns), String(pod), { image: image ? String(image) : this.settings.get().debugImage, target: target ? String(target) : undefined }),
     'search:objects': (query, ns) => this.search.search(String(query ?? ''), ns && isValidName(String(ns)) ? String(ns) : undefined),
+    'upgrade:impact': (target, ns) => this.upgradeImpact(String(target ?? ''), ns ? String(ns) : undefined),
+    'metrics:integrations': () => this.integrations().status(),
+    'metrics:history': (ns, range) => this.integrations().history(ns ? String(ns) : undefined, String(range) as HistoryRange),
+    'opencost:allocation': (window, aggregate) => this.integrations().openCost(String(window) as OpenCostWindow, String(aggregate) as 'namespace'),
+    'netpath:check': (req) => {
+      const s = this.requireSession();
+      return networkPath(s.rest, s.discovery, req);
+    },
 
     'extensions:list': () => ({ ...this.extensions.list(this.settings.get().disabledExtensions), folder: this.extensions.folder }),
     'extensions:installFile': async () => {
@@ -833,6 +939,13 @@ export class AppController {
       await this.applyMcp(true);
       return this.mcpStatus();
     },
+    'mcp:setWriteEnabled': async (enabled) => {
+      this.settings.update({ mcpWriteEnabled: !!enabled });
+      await this.applyMcp();
+      return this.mcpStatus();
+    },
+    'mcp:pending': () => this.confirm.list(),
+    'mcp:answer': (id, approved) => this.confirm.answer(String(id), approved === true),
 
     'app:info': () => this.deps.appInfo(),
     'app:openExternal': async (url) => {

@@ -2401,3 +2401,24 @@ kbd {
 .shortcuts td {
   padding: 4px 8px;
 }
+
+/* v1.6: network path and upgrade impact */
+.netpath-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.netpath-form fieldset { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px 8px; display: flex; gap: 6px; margin: 0; }
+.netpath-form legend { font-size: 11px; color: var(--text-dim); padding: 0 4px; }
+.netpath-form select { max-width: 260px; }
+.netpath-port { width: 70px; }
+.netpath-port.invalid { border-color: var(--error); }
+.netpath-arrow { font-size: 20px; color: var(--text-dim); padding-bottom: 10px; }
+.netpath-verdict { font-weight: 600; padding: 10px 12px; border-radius: 6px; margin-bottom: 8px; }
+.netpath-verdict.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.netpath-verdict.blocked { background: color-mix(in srgb, var(--error) 14%, transparent); }
+.netpath-backend { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.netpath-dirs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.netpath-dir { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+.upgrade-path { font-size: 16px; }
+.mcp-confirm-details { max-height: 320px; overflow: auto; white-space: pre-wrap; }
+.prom-head { padding: 0 0 6px; }
+.prom-chart-error { padding: 12px; }
+.assistant-provider-choice { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin: 10px 0 14px; }
+.assistant-provider-choice p { margin: 4px 0 8px; }

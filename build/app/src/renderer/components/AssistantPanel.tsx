@@ -26,6 +26,10 @@ const TOOL_LABEL: Record<string, string> = {
   gitops_status: 'Read GitOps status',
   cost_report: 'Read cost report',
   image_vulnerabilities: 'Read image vulnerabilities',
+  upgrade_impact: 'Checked upgrade impact',
+  network_path: 'Checked network path',
+  prometheus_query: 'Queried Prometheus',
+  opencost_allocation: 'Read OpenCost',
   propose_change: 'Prepared a change',
 };
 
@@ -138,6 +142,23 @@ function ProposalDialog({ proposal, dark, onClose }: { proposal: { summary: stri
 function Setup({ status, onChange }: { status: AssistantStatus; onChange: (s: AssistantStatus) => void }) {
   const [key, setKey] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const chooseProvider = (provider: 'api' | 'claude-code') =>
+    call('settings:update', { assistantProvider: provider })
+      .then(() => call('assistant:status'))
+      .then(onChange)
+      .catch((e) => setError(errorMessage(e)));
+  if (status.provider === 'claude-code')
+    return (
+      <div className="assistant-setup" data-testid="assistant-setup-claude-code">
+        <h3>Claude Code was not found</h3>
+        <p>The assistant is set to run through Claude Code, but the claude command was not found on this computer.</p>
+        <p className="muted">Install Claude Code and sign in once by running claude in a terminal, or set the path to the claude executable in Settings → AI Assistant.</p>
+        {error && <div className="inline-error">{error}</div>}
+        <button className="btn" onClick={() => void chooseProvider('api')}>
+          Use a Claude API key instead
+        </button>
+      </div>
+    );
   return (
     <div className="assistant-setup">
       <h3>Set up the AI Assistant</h3>
@@ -145,10 +166,17 @@ function Setup({ status, onChange }: { status: AssistantStatus; onChange: (s: As
       <ul className="plain-list">
         <li>✓ Read-only tools: it cannot change the cluster by itself.</li>
         <li>✓ Secret values are never sent; credential-like environment values are redacted.</li>
-        <li>• Questions and the cluster data needed to answer them are sent to the Claude API (Anthropic).</li>
+        <li>• Questions and the cluster data needed to answer them are sent to Claude (Anthropic).</li>
       </ul>
+      <div className="assistant-provider-choice">
+        <b>Use Claude Code</b>
+        <p className="muted">Already signed in to Claude Code? The assistant can run through it with your own Claude login, with no API key stored here. Its shell, file and web tools stay switched off; it only gets K8sConsole’s tools.</p>
+        <button className="btn" onClick={() => void chooseProvider('claude-code')} data-testid="assistant-use-claude-code">
+          Use Claude Code
+        </button>
+      </div>
       <label className="field">
-        <span>Claude API key</span>
+        <span>Or use a Claude API key</span>
         <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-ant-…" autoComplete="off" aria-label="Claude API key" />
       </label>
       {!status.secureStorage && <div className="inline-warn">No OS keyring is available to encrypt the key. Set ANTHROPIC_API_KEY in your environment instead.</div>}

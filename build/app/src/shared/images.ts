@@ -109,3 +109,91 @@ export function totalCounts(scans: ImageScan[]): Record<Severity, number> {
   for (const s of scans) for (const k of SEVERITIES) c[k] += s.counts[k];
   return c;
 }
+
+const SEV_WEIGHT: Record<Severity, number> = { CRITICAL: 1000, HIGH: 100, MEDIUM: 10, LOW: 1, UNKNOWN: 0 };
+const worst = (a: Severity, b: Severity): Severity => (SEVERITIES.indexOf(a) <= SEVERITIES.indexOf(b) ? a : b);
+
+/** One vulnerability (CVE/GHSA/…) across every scanned image that has it. */
+export interface CveRow {
+  id: string;
+  severity: Severity;
+  score?: number;
+  title?: string;
+  url?: string;
+  /** True when at least one affected package has a fixed version. */
+  fixable: boolean;
+  hits: Array<{ image: string; pkg: string; installed: string; fixed?: string }>;
+  images: string[];
+  usedBy: string[];
+}
+
+/** Pivots image scans by vulnerability ID: which images and workloads each one affects. */
+export function vulnsByCve(rows: Array<ImageUse & { scan?: ImageScan }>): CveRow[] {
+  const m = new Map<string, CveRow & { _img: Set<string>; _use: Set<string> }>();
+  for (const r of rows) {
+    for (const v of r.scan?.vulns ?? []) {
+      if (!v.id) continue;
+      let c = m.get(v.id);
+      if (!c) {
+        c = { id: v.id, severity: v.severity, score: v.score, title: v.title, url: v.url, fixable: false, hits: [], images: [], usedBy: [], _img: new Set(), _use: new Set() };
+        m.set(v.id, c);
+      }
+      c.severity = worst(c.severity, v.severity);
+      if ((v.score ?? -1) > (c.score ?? -1)) c.score = v.score;
+      c.title ??= v.title;
+      c.url ??= v.url;
+      if (v.fixed) c.fixable = true;
+      c.hits.push({ image: r.image, pkg: v.pkg, installed: v.installed, fixed: v.fixed });
+      c._img.add(r.image);
+      for (const u of r.usedBy) c._use.add(u);
+    }
+  }
+  return [...m.values()]
+    .map(({ _img, _use, ...c }) => ({ ...c, images: [..._img].sort(), usedBy: [..._use].sort() }))
+    .sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || b.images.length - a.images.length || (b.score ?? 0) - (a.score ?? 0) || a.id.localeCompare(b.id));
+}
+
+/** One package upgrade and everything it would fix. */
+export interface FixRow {
+  pkg: string;
+  /** Versions that fix the vulnerabilities (the scanner's "fixed in" values, distinct). */
+  fixTo: string[];
+  installed: string[];
+  severity: Severity;
+  counts: Record<Severity, number>;
+  /** Distinct vulnerability IDs this upgrade resolves. */
+  ids: string[];
+  images: string[];
+  usedBy: string[];
+  /** Ranking weight: severity-weighted vulnerabilities × images affected. */
+  impact: number;
+}
+
+/** Groups fixable vulnerabilities by package: "upgrade X to Y and these N vulnerabilities in these images go away". */
+export function vulnsByFix(rows: Array<ImageUse & { scan?: ImageScan }>): FixRow[] {
+  type Acc = { pkg: string; fix: Set<string>; inst: Set<string>; ids: Map<string, Severity>; img: Set<string>; use: Set<string>; impact: number };
+  const m = new Map<string, Acc>();
+  for (const r of rows) {
+    for (const v of r.scan?.vulns ?? []) {
+      if (!v.fixed || !v.pkg) continue;
+      const a = m.get(v.pkg) ?? m.set(v.pkg, { pkg: v.pkg, fix: new Set(), inst: new Set(), ids: new Map(), img: new Set(), use: new Set(), impact: 0 }).get(v.pkg)!;
+      for (const f of v.fixed.split(/,\s*/)) if (f) a.fix.add(f);
+      a.inst.add(v.installed);
+      a.ids.set(v.id, worst(a.ids.get(v.id) ?? 'UNKNOWN', v.severity));
+      a.img.add(r.image);
+      for (const u of r.usedBy) a.use.add(u);
+      a.impact += SEV_WEIGHT[v.severity] || 0.1;
+    }
+  }
+  return [...m.values()]
+    .map((a) => {
+      const counts = emptyCounts();
+      let severity: Severity = 'UNKNOWN';
+      for (const s of a.ids.values()) {
+        counts[s]++;
+        severity = worst(severity, s);
+      }
+      return { pkg: a.pkg, fixTo: [...a.fix].sort(), installed: [...a.inst].filter(Boolean).sort(), severity, counts, ids: [...a.ids.keys()].sort(), images: [...a.img].sort(), usedBy: [...a.use].sort(), impact: Math.round(a.impact * 10) / 10 };
+    })
+    .sort((x, y) => y.impact - x.impact || y.ids.length - x.ids.length || x.pkg.localeCompare(y.pkg));
+}

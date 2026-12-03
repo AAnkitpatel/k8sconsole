@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DEFAULT_SETTINGS, type AppSettings } from '../shared/types';
 import { isEcsArn, isValidEcsName, isValidProfileName, isValidRegion, isValidRoleArn } from '../shared/ecs';
+import { parseServiceTarget } from '../shared/integrations';
 import { isValidImageRef } from '../shared/images';
 
 /** Coerces untrusted input into a valid settings object, dropping unknown keys and bad values. */
@@ -26,6 +27,8 @@ export function sanitizeSettings(input: unknown, base: AppSettings = DEFAULT_SET
   if (typeof src.helmPath === 'string' && src.helmPath.length < 4096) out.helmPath = src.helmPath;
   if (src.assistantModel === 'claude-opus-5-5' || src.assistantModel === 'claude-sonnet-5-5' || src.assistantModel === 'claude-haiku-5-5') out.assistantModel = src.assistantModel;
   if (src.assistantEffort === 'low' || src.assistantEffort === 'medium' || src.assistantEffort === 'high') out.assistantEffort = src.assistantEffort;
+  if (src.assistantProvider === 'api' || src.assistantProvider === 'claude-code') out.assistantProvider = src.assistantProvider;
+  if (typeof src.claudeCodePath === 'string' && src.claudeCodePath.length <= 1024 && !/[\0\n\r]/.test(src.claudeCodePath)) out.claudeCodePath = src.claudeCodePath.trim();
   if (typeof src.assistantReadLogs === 'boolean') out.assistantReadLogs = src.assistantReadLogs;
   if (src.workspace === 'kubernetes' || src.workspace === 'ecs') out.workspace = src.workspace;
   if (src.awsLastConnection === null) out.awsLastConnection = null;
@@ -59,11 +62,15 @@ export function sanitizeSettings(input: unknown, base: AppSettings = DEFAULT_SET
     };
   }
   if (typeof src.mcpEnabled === 'boolean') out.mcpEnabled = src.mcpEnabled;
+  if (typeof src.mcpWriteEnabled === 'boolean') out.mcpWriteEnabled = src.mcpWriteEnabled;
   if (typeof src.mcpPort === 'number' && Number.isInteger(src.mcpPort) && src.mcpPort >= 1024 && src.mcpPort <= 65535) out.mcpPort = src.mcpPort;
   const disabled = strArray(src.disabledExtensions);
   if (disabled) out.disabledExtensions = [...new Set(disabled.filter((d) => /^[a-z0-9][a-z0-9-]{0,62}$/.test(d)))];
   if (typeof src.changeTracking === 'boolean') out.changeTracking = src.changeTracking;
   if (isValidImageRef(src.debugImage)) out.debugImage = src.debugImage as string;
+  if (typeof src.metricsIntegrations === 'boolean') out.metricsIntegrations = src.metricsIntegrations;
+  if (src.prometheusService === '' || parseServiceTarget(src.prometheusService)) out.prometheusService = String(src.prometheusService).trim();
+  if (src.openCostService === '' || parseServiceTarget(src.openCostService)) out.openCostService = String(src.openCostService).trim();
   return out;
 }
 

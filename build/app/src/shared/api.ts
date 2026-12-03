@@ -8,6 +8,8 @@ import type { ExtFinding, InstalledExtension } from './extensions';
 import type { Issue } from './issues';
 import type { ChangeQuery, ChangeRecord, ChangeTrackerStatus } from './changes';
 import type { CertInfo, CertManagerCert } from './certs';
+import type { UpgradeReport } from './upgrade';
+import type { PathResult, Protocol } from './netpath';
 import type {
   AwsConnectRequest,
   AwsConnectionStatus,
@@ -207,9 +209,12 @@ export interface InvokeApi {
   'extensions:findings': (namespace?: string) => { findings: ExtFinding[]; notes: string[] };
   'extensions:openFolder': () => void;
 
-  'mcp:status': () => { enabled: boolean; running: boolean; url: string; token: string; error?: string; calls: Array<{ at: number; tool: string; ok: boolean }> };
-  'mcp:setEnabled': (enabled: boolean, port?: number) => { enabled: boolean; running: boolean; url: string; token: string; error?: string; calls: Array<{ at: number; tool: string; ok: boolean }> };
-  'mcp:regenerateToken': () => { enabled: boolean; running: boolean; url: string; token: string; error?: string; calls: Array<{ at: number; tool: string; ok: boolean }> };
+  'mcp:status': () => McpStatus;
+  'mcp:setEnabled': (enabled: boolean, port?: number) => McpStatus;
+  'mcp:regenerateToken': () => McpStatus;
+  'mcp:setWriteEnabled': (enabled: boolean) => McpStatus;
+  'mcp:pending': () => McpConfirmRequest[];
+  'mcp:answer': (id: string, approved: boolean) => boolean;
 
   'issues:list': (namespace?: string) => { issues: Issue[]; notes: string[]; checkedAt: number };
   'changes:list': (query?: ChangeQuery) => ChangeRecord[];
@@ -218,6 +223,11 @@ export interface InvokeApi {
   'action:setImage': (ref: ResourceRef, namespace: string, name: string, changes: Array<{ container: string; image: string; init?: boolean }>, dryRun: boolean) => KubeObject;
   'action:debugPod': (namespace: string, pod: string, target?: string, image?: string) => { container: string };
   'search:objects': (query: string, namespace?: string) => Array<{ apiVersion: string; kind: string; namespace?: string; name: string }>;
+  'upgrade:impact': (target: string, namespace?: string) => UpgradeReport & { notes: string[]; helmReleases: number; nodes: number; crds: number };
+  'metrics:integrations': () => import('./integrations').IntegrationStatus;
+  'metrics:history': (namespace: string | undefined, range: import('./integrations').HistoryRange) => { service: string; range: string; charts: import('./integrations').HistoryChart[] };
+  'opencost:allocation': (window: import('./integrations').OpenCostWindow, aggregate: 'namespace' | 'controller' | 'node') => { service: string; window: string; aggregate: string; lines: import('./integrations').OpenCostLine[] };
+  'netpath:check': (req: { srcNamespace: string; srcPod: string; dstKind: 'Pod' | 'Service'; dstNamespace: string; dstName: string; port?: number; protocol?: Protocol }) => { source: string; destination: string; service?: string; results: Array<PathResult & { backend: string }>; allowed: boolean; notes: string[] };
 
   'app:info': () => { version: string; electron: string; chrome: string; node: string; platform: string };
   'app:openExternal': (url: string) => void;
@@ -238,6 +248,30 @@ export interface EventApi {
   'assistant:event': AssistantEvent;
   'aws:status': AwsConnectionStatus;
   'ecs:logs': EcsLogChunk;
+  'mcp:confirm': { state: 'pending'; request: McpConfirmRequest } | { state: 'done'; id: string; approved: boolean };
+}
+
+export interface McpStatus {
+  enabled: boolean;
+  running: boolean;
+  url: string;
+  token: string;
+  writeEnabled: boolean;
+  writeUrl: string;
+  writeToken?: string;
+  error?: string;
+  calls: Array<{ at: number; tool: string; ok: boolean }>;
+}
+
+/** A write requested through the MCP write endpoint, waiting for the user's decision in the app. */
+export interface McpConfirmRequest {
+  id: string;
+  tool: string;
+  summary: string;
+  details: string;
+  reason?: string;
+  client?: string;
+  expiresAt: number;
 }
 
 export type EventName = keyof EventApi;
@@ -268,12 +302,12 @@ export const INVOKE_METHODS: InvokeMethod[] = [
   'cost:cluster', 'cost:ecs',
   'images:list', 'images:ecs', 'images:scan',
   'extensions:list', 'extensions:installFile', 'extensions:installJson', 'extensions:remove', 'extensions:setEnabled', 'extensions:findings', 'extensions:openFolder',
-  'mcp:status', 'mcp:setEnabled', 'mcp:regenerateToken',
-  'issues:list', 'changes:list', 'changes:status', 'certs:list', 'action:setImage', 'action:debugPod', 'search:objects',
+  'mcp:status', 'mcp:setEnabled', 'mcp:regenerateToken', 'mcp:setWriteEnabled', 'mcp:pending', 'mcp:answer',
+  'issues:list', 'changes:list', 'changes:status', 'certs:list', 'action:setImage', 'action:debugPod', 'search:objects', 'upgrade:impact', 'netpath:check', 'metrics:integrations', 'metrics:history', 'opencost:allocation',
   'app:info', 'app:openExternal',
 ];
 
-export const EVENT_NAMES: EventName[] = ['watch:event', 'logs:chunk', 'exec:data', 'portforward:update', 'connection:status', 'kubeconfig:changed', 'terminal:data', 'monitor:update', 'assistant:event', 'aws:status', 'ecs:logs'];
+export const EVENT_NAMES: EventName[] = ['watch:event', 'logs:chunk', 'exec:data', 'portforward:update', 'connection:status', 'kubeconfig:changed', 'terminal:data', 'monitor:update', 'assistant:event', 'aws:status', 'ecs:logs', 'mcp:confirm'];
 
 export const CHANNEL_PREFIX = 'k8sc:';
 

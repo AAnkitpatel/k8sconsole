@@ -33,6 +33,9 @@ import { useEcs } from './ecs/state';
 import { IssuesView } from './views/IssuesView';
 import { ChangesView } from './views/ChangesView';
 import { CertificatesView } from './views/CertificatesView';
+import { UpgradeView } from './views/UpgradeView';
+import { McpConfirm } from './components/McpConfirm';
+import { NetworkPathView } from './views/NetworkPathView';
 import { CommandPalette, ShortcutHelp, isTyping, type ObjectHit, type PaletteCommand } from './components/CommandPalette';
 
 type View =
@@ -41,6 +44,8 @@ type View =
   | { type: 'issues' }
   | { type: 'changes' }
   | { type: 'certs' }
+  | { type: 'upgrade' }
+  | { type: 'netpath' }
   | { type: 'monitor' }
   | { type: 'map' }
   | { type: 'timeline' }
@@ -270,7 +275,7 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
   );
   goRef.current = (key: string) => {
     if (ws !== 'kubernetes' || !connected) return false;
-    const views: Record<string, View> = { o: { type: 'overview' }, i: { type: 'issues' }, m: { type: 'monitor' }, c: { type: 'changes' }, a: { type: 'security' }, t: { type: 'timeline' }, h: { type: 'helm' }, x: { type: 'certs' } };
+    const views: Record<string, View> = { o: { type: 'overview' }, i: { type: 'issues' }, m: { type: 'monitor' }, c: { type: 'changes' }, a: { type: 'security' }, t: { type: 'timeline' }, h: { type: 'helm' }, x: { type: 'certs' }, u: { type: 'upgrade' }, n: { type: 'netpath' } };
     if (views[key]) {
       setView(views[key]);
       return true;
@@ -290,6 +295,8 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
       go('changes', 'Change History', { type: 'changes' }, 'g c');
       go('audit', 'Cluster Audit', { type: 'security' }, 'g a');
       go('certs', 'Certificates', { type: 'certs' }, 'g x');
+      go('upgrade', 'Upgrade Impact', { type: 'upgrade' }, 'g u');
+      go('netpath', 'Network Path', { type: 'netpath' }, 'g n');
       go('access', 'Access', { type: 'access' });
       go('crds', 'Custom Resources', { type: 'crds' });
       go('helm', 'Helm Releases', { type: 'helm' }, 'g h');
@@ -404,6 +411,8 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
               {navButton({ type: 'changes' }, 'Change History', 'nav-changes')}
               {navButton({ type: 'security' }, 'Cluster Audit', 'nav-security')}
               {navButton({ type: 'certs' }, 'Certificates', 'nav-certs')}
+              {navButton({ type: 'upgrade' }, 'Upgrade Impact', 'nav-upgrade')}
+              {navButton({ type: 'netpath' }, 'Network Path', 'nav-netpath')}
               {navButton({ type: 'access' }, 'Access', 'nav-access')}
             </div>
           )}
@@ -496,6 +505,8 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
           {connected && view.type === 'issues' && <IssuesView key={status.contextId ?? ''} namespace={namespace} onNavigate={navigate} onAsk={askAssistant} />}
           {connected && view.type === 'changes' && <ChangesView key={status.contextId ?? ''} namespace={namespace} settings={settings} onNavigate={navigate} onSettings={setSettings} />}
           {connected && view.type === 'certs' && <CertificatesView key={status.contextId ?? ''} namespace={namespace} onNavigate={navigate} />}
+          {connected && view.type === 'upgrade' && <UpgradeView key={status.contextId ?? ''} serverVersion={status.serverVersion} onNavigate={navigate} />}
+          {connected && view.type === 'netpath' && <NetworkPathView key={status.contextId ?? ''} namespace={namespace} namespaces={status.namespaces} />}
           {connected && view.type === 'monitor' && <MonitorView key={status.contextId ?? ''} namespace={namespace} />}
           {connected && view.type === 'map' && <ClusterMapView key={status.contextId ?? ''} namespace={namespace} onNavigate={navigate} />}
           {connected && view.type === 'timeline' && <EventTimelineView key={status.contextId ?? ''} namespace={namespace} onNavigate={navigate} />}
@@ -551,6 +562,7 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
             .join('\n')}
         />
         </div>
+        <McpConfirm />
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} namespace={namespace} connected={connected && ws === 'kubernetes'} onOpenObject={openHit} />
         {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
         <TerminalDock open={termOpen} onClose={() => setTermOpen(false)} connected={connected} namespace={namespace} dark={dark} contextName={activeContext?.name} aws={ecsDock} execRequest={execRequest} typeRequest={typeRequest} />

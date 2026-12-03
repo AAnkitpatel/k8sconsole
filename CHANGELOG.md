@@ -4,6 +4,18 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-03
+
+### Added
+- **Upgrade Impact.** Choose a newer Kubernetes version and see what would break: manifests and tools that still write removed API versions, Helm releases whose stored manifests use them (Helm cannot upgrade or roll those back), clients the API server has counted calling deprecated APIs, kubelets outside the supported version skew, and CRDs whose stored versions are no longer served. It also shows the upgrade path one minor version at a time. Helm release payloads are decoded in the background process and only object identities are kept.
+- **Network Path.** Checks whether NetworkPolicies allow traffic from a pod to another pod or to every backend of a Service, on a port and protocol. It follows Kubernetes semantics (pod and namespace selectors, IP blocks with exceptions, named ports and port ranges) and names the policy and rule that allows the traffic, or the policies that block it. Verified against the policy enforcement of a real cluster.
+- **Vulnerabilities by vulnerability and by fix.** The Image Vulnerabilities view can group results by CVE (every image and workload it affects) or by package upgrade (which upgrade fixes the most, weighted by severity and images).
+- **Prometheus and OpenCost (optional).** When the cluster runs Prometheus, Monitor shows up to 7 days of CPU, memory, top consumers and restarts. When it runs OpenCost, the Cost view shows its actual allocation by namespace, controller or node. Both are found automatically and queried read-only through the Kubernetes API server's service proxy; nothing is installed and no extra network access is needed.
+- **MCP write endpoint (optional).** A second MCP address with its own token adds `scale_workload`, `restart_workload`, `set_image`, `cordon_node`, `trigger_cronjob` and `apply_manifest`. Every call is dry-run on the server first, then shown in the app for you to approve or deny; unanswered requests are denied after two minutes. The read-only endpoint is unchanged.
+- **AI Assistant through Claude Code.** The assistant can run through your Claude Code installation with your own Claude login, with no API key in K8sConsole. Claude Code gets only K8sConsole's tools through a private, per-conversation endpoint; its shell, file and web tools and your hooks are switched off, and conversations are not saved to its history.
+- Assistant and MCP tools `upgrade_impact`, `network_path`, `prometheus_query` and `opencost_allocation`.
+- Keyboard shortcuts `g u` (Upgrade Impact) and `g n` (Network Path).
+
 ## [1.5.0] - 2026-12-03
 
 ### Added
@@ -93,6 +105,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - Security Scan with fixes, Access (who-can, permission matrix, role editor), Helm, and the AI Assistant
 
 [Unreleased]: https://github.com/AAnkitpatel/k8sconsole/compare/v1.5.0...HEAD
+[1.6.0]: https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.6.0
 [1.5.0]: https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.5.0
 [1.4.0]: https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.4.0
 [1.3.0]: https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.3.0

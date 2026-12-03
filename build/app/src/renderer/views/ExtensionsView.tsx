@@ -177,6 +177,7 @@ export function McpSettings() {
   const [port, setPort] = useState('');
   // Shown at once while the server starts or stops.
   const [pending, setPending] = useState<boolean | null>(null);
+  const [writePending, setWritePending] = useState<boolean | null>(null);
   const toast = useToast();
   const s = st.data;
   const apply = async (enabled: boolean) => {
@@ -194,6 +195,7 @@ export function McpSettings() {
     }
   };
   const command = s ? `claude mcp add --transport http k8sconsole ${s.url} --header "Authorization: Bearer ${s.token}"` : '';
+  const writeCommand = s?.writeToken ? `claude mcp add --transport http k8sconsole-write ${s.writeUrl} --header "Authorization: Bearer ${s.writeToken}"` : '';
   const json = s ? JSON.stringify({ mcpServers: { k8sconsole: { type: 'http', url: s.url, headers: { Authorization: `Bearer ${s.token}` } } } }, null, 2) : '';
   return (
     <section className="panel" data-testid="mcp-settings">
@@ -252,6 +254,42 @@ export function McpSettings() {
                   New token
                 </button>
               </div>
+              <h3 className="sub-h">Write endpoint</h3>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={writePending ?? s.writeEnabled}
+                  disabled={writePending !== null}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    setWritePending(on);
+                    void call('mcp:setWriteEnabled', on)
+                      .then(
+                        () => st.reload(),
+                        (err) => toast('error', errorMessage(err)),
+                      )
+                      .finally(() => setWritePending(null));
+                  }}
+                  data-testid="mcp-write-enabled"
+                />{' '}
+                Also offer a second endpoint with write tools (scale, restart, set image, cordon, run a CronJob, apply manifests)
+              </label>
+              <p className="muted">
+                It has its own address and token, so tools set up with the read-only endpoint above cannot write. Every write is dry-run on the server first and then shown here for you to approve or deny; unanswered requests are denied after two minutes. Kubernetes only.
+              </p>
+              {s.writeEnabled && s.writeToken && (
+                <label className="field">
+                  <span>Add the write endpoint to Claude Code</span>
+                  <div className="toolbar">
+                    <code className="pre" style={{ flex: 1 }} data-testid="mcp-write-command">
+                      {writeCommand}
+                    </code>
+                    <button className="btn btn-sm" onClick={() => void navigator.clipboard.writeText(writeCommand).then(() => toast('success', 'Copied'))}>
+                      Copy
+                    </button>
+                  </div>
+                </label>
+              )}
               {s.calls.length > 0 && (
                 <>
                   <h3 className="sub-h">Recent tool calls</h3>

@@ -58,6 +58,8 @@ if (claude) {
   env.ANTHROPIC_API_KEY = 'sk-ant-e2e-0000000000000000';
 }
 if (process.env.K8SC_TEST_HELM) env.PATH = `${dirname(process.env.K8SC_TEST_HELM)}:${env.PATH}`;
+// Stand-ins for trivy (canned scan results) and the Claude Code CLI (speaks its stream-json protocol).
+env.PATH = `${join(root, 'tests/e2e/fakes')}:${env.PATH}`;
 
 /**
  * Dev builds are launched through Playwright's Electron driver. Packaged builds have the Node inspector fuse
@@ -394,6 +396,41 @@ try {
       await snap(win, { path: join(shots, '13-images.png') });
     });
 
+    await step('vulnerabilities grouped by vulnerability and by fix', async () => {
+      await win.getByTestId('nav-images').click();
+      await win.getByTestId('scan-all').click();
+      await win.waitForFunction(() => ![...document.querySelectorAll('[data-testid="scan-image"]')].some((b) => b.textContent === 'Scanning…' || b.textContent === 'Scan'), null, { timeout: 60000 });
+      await win.getByTestId('vuln-pivot-cve').click();
+      await win.getByTestId('cve-row').filter({ hasText: 'CVE-2026-0001' }).click();
+      await win.getByTestId('cve-details').filter({ hasText: 'Affected images' }).waitFor();
+      await snap(win, { path: join(shots, '24-vulns-by-cve.png') });
+      await win.getByTestId('vuln-pivot-fix').click();
+      const fix = win.getByTestId('fix-row').first();
+      assert.match(await fix.textContent(), /libcrypto3/);
+      await fix.click();
+      await win.getByTestId('fix-details').filter({ hasText: 'resolves 2 vulnerabilities' }).waitFor();
+      await snap(win, { path: join(shots, '25-vulns-by-fix.png') });
+      await win.getByTestId('vuln-pivot-image').click();
+    });
+
+    await step('upgrade impact and network path check', async () => {
+      await win.getByTestId('nav-upgrade').click();
+      await win.getByTestId('upgrade-view').waitFor();
+      await win.locator('[data-testid="upgrade-finding"], [data-testid="upgrade-clear"]').first().waitFor({ timeout: 60000 });
+      await snap(win, { path: join(shots, '26-upgrade-impact.png') });
+      await win.getByTestId('nav-netpath').click();
+      await win.getByTestId('netpath-src-ns').selectOption('k8sc-demo');
+      const src = await win.getByTestId('netpath-src-pod').locator('option').evaluateAll((o) => o.map((x) => x.value).find((v) => v.startsWith('web-')));
+      await win.getByTestId('netpath-src-pod').selectOption(src);
+      await win.getByTestId('netpath-dst-ns').selectOption('k8sc-demo');
+      await win.getByTestId('netpath-dst-name').locator('option[value="web"]').waitFor({ state: 'attached' });
+      await win.getByTestId('netpath-dst-name').selectOption('web');
+      await win.getByTestId('netpath-port').fill('80');
+      await win.getByTestId('netpath-check').click();
+      await win.getByTestId('netpath-verdict').filter({ hasText: 'Allowed' }).waitFor({ timeout: 20000 });
+      await snap(win, { path: join(shots, '27-network-path.png') });
+    });
+
     await step('extensions: install, policy results, and a command typed into the terminal', async () => {
       await win.getByTestId('nav-extensions').click();
       await win.getByTestId('ext-add-json').click();
@@ -416,6 +453,52 @@ try {
       assert.match(await win.getByTestId('mcp-command').textContent(), /claude mcp add --transport http k8sconsole http:\/\/127\.0\.0\.1:\d+\/mcp/);
       await win.getByTestId('mcp-enabled').uncheck();
       await win.getByTestId('mcp-state').waitFor({ state: 'detached', timeout: 10000 });
+    });
+
+    await step('MCP write endpoint: a scale waits for approval in the app', async () => {
+      await win.getByTestId('nav-settings').click();
+      await win.getByTestId('mcp-enabled').check();
+      await win.getByTestId('mcp-state').filter({ hasText: 'Running' }).waitFor({ timeout: 10000 });
+      await win.getByTestId('mcp-write-enabled').check();
+      const cmd = await win.getByTestId('mcp-write-command').textContent({ timeout: 10000 });
+      const [, url, token] = /(http:\/\/127\.0\.0\.1:\d+\/mcp\/write) --header "Authorization: Bearer ([A-Za-z0-9_-]+)"/.exec(cmd);
+      const scale = (replicas) =>
+        fetch(url, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'scale_workload', arguments: { kind: 'Deployment', namespace: 'k8sc-demo', name: 'web', replicas, reason: 'E2E check' } } }) }).then((r) => r.json());
+      // Deny first.
+      const denied = scale(3);
+      await win.getByTestId('mcp-confirm-summary').filter({ hasText: 'Scale Deployment k8sc-demo/web to 3 replicas' }).waitFor({ timeout: 15000 });
+      assert.match(await win.getByTestId('mcp-confirm-details').textContent(), /replicas: 2 → 3/);
+      await snap(win, { path: join(shots, '28-mcp-confirm.png') });
+      await win.getByTestId('mcp-deny').click();
+      assert.equal((await denied).result.isError, true);
+      // Approve, then put it back.
+      for (const n of [3, 2]) {
+        const r = scale(n);
+        await win.getByTestId('mcp-confirm-summary').filter({ hasText: `to ${n} replicas` }).waitFor({ timeout: 15000 });
+        await win.getByTestId('mcp-approve').click();
+        const res = await r;
+        assert.ok(!res.result.isError, res.result.content?.[0]?.text);
+        assert.match(res.result.content[0].text, new RegExp(`Scaled Deployment k8sc-demo/web to ${n}`));
+      }
+      await win.getByTestId('mcp-confirm').waitFor({ state: 'detached' });
+      await win.getByTestId('mcp-write-enabled').uncheck();
+      await win.getByTestId('mcp-enabled').uncheck();
+      await win.getByTestId('mcp-state').waitFor({ state: 'detached', timeout: 10000 });
+    });
+
+    await step('AI assistant through Claude Code (no API key)', async () => {
+      await win.getByTestId('nav-settings').click();
+      await win.getByTestId('setting-assistant-provider').selectOption('claude-code');
+      await win.getByTestId('assistant-provider-status').filter({ hasText: 'Using Claude Code at' }).waitFor({ timeout: 10000 });
+      await win.getByTestId('toggle-assistant').click();
+      await win.getByRole('button', { name: 'New chat' }).click();
+      await win.getByRole('button', { name: 'What is broken in this cluster right now?' }).click();
+      await win.getByTestId('assistant-log').filter({ hasText: 'Through Claude Code:' }).waitFor({ timeout: 30000 });
+      await win.locator('.msg-tools .tag').filter({ hasText: 'Checked issues' }).last().waitFor();
+      assert.match(await win.getByTestId('assistant-log').textContent(), /The worst is .*crasher/i);
+      await snap(win, { path: join(shots, '29-assistant-claude-code.png') });
+      await win.getByTestId('toggle-assistant').click();
+      await win.getByTestId('setting-assistant-provider').selectOption('api');
     });
 
     await step('settings view and theme switch', async () => {

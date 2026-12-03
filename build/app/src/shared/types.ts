@@ -212,6 +212,10 @@ export interface AppSettings {
   helmPath: string;
   assistantModel: AssistantModel;
   assistantEffort: 'low' | 'medium' | 'high';
+  /** Where the assistant runs: the Claude API (API key) or the user's Claude Code installation (their Claude login). */
+  assistantProvider: 'api' | 'claude-code';
+  /** Path to the claude executable; empty means look it up. */
+  claudeCodePath: string;
   /** Allow the assistant to read pod logs (logs are sent to the Claude API). */
   assistantReadLogs: boolean;
   /** Which workspace the sidebar shows. */
@@ -227,12 +231,20 @@ export interface AppSettings {
   /** Built-in MCP server (127.0.0.1 only). */
   mcpEnabled: boolean;
   mcpPort: number;
+  /** Second MCP endpoint (/mcp/write, own token) with write tools; every write is confirmed in the app. */
+  mcpWriteEnabled: boolean;
   /** Ids of installed extensions that are switched off. */
   disabledExtensions: string[];
   /** Record changes of tracked objects while connected (kept in memory only). */
   changeTracking: boolean;
   /** Image used for ephemeral debug containers. */
   debugImage: string;
+  /** Use Prometheus and OpenCost found in the cluster (queried through the API server's service proxy). */
+  metricsIntegrations: boolean;
+  /** Prometheus Service as "namespace/name:port" (optionally "https:" before the name); empty means detect. */
+  prometheusService: string;
+  /** OpenCost Service as "namespace/name:port"; empty means detect. */
+  openCostService: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -248,6 +260,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   helmPath: '',
   assistantModel: 'claude-opus-5-5',
   assistantEffort: 'medium',
+  assistantProvider: 'api',
+  claudeCodePath: '',
   assistantReadLogs: true,
   workspace: 'kubernetes',
   awsLastConnection: null,
@@ -256,9 +270,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   costPrices: { cpuHour: 0.04048, memGiBHour: 0.004445, currency: 'USD' },
   mcpEnabled: false,
   mcpPort: 3929,
+  mcpWriteEnabled: false,
   disabledExtensions: [],
   changeTracking: true,
   debugImage: 'busybox:1.37',
+  metricsIntegrations: true,
+  prometheusService: '',
+  openCostService: '',
 };
 
 /** Result wrapper used for every IPC call so errors cross the bridge as data. */
@@ -413,6 +431,9 @@ export interface AssistantEvent {
 
 export interface AssistantStatus {
   configured: boolean;
+  provider: 'api' | 'claude-code';
+  /** Claude Code executable found (when provider is claude-code). */
+  claudeCodePath?: string | null;
   source: 'stored-key' | 'environment' | 'none';
   secureStorage: boolean;
   model: AssistantModel;
