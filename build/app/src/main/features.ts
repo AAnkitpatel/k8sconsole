@@ -49,6 +49,27 @@ export function redactForAssistant(obj: KubeObject): KubeObject {
   return o;
 }
 
+/**
+ * Applies the assistant's env redaction to one recorded field change: values of credential-like environment
+ * variables never leave the app, whether the change is to the value or adds or removes the whole variable.
+ */
+export function redactChangeForAssistant(c: { path: string; before?: unknown; after?: unknown }): { path: string; before?: unknown; after?: unknown } {
+  const envName = /\.env\[([^\]]+)\](\.|$)/.exec(c.path)?.[1];
+  const scrub = (v: unknown): unknown => {
+    if (v === undefined) return v;
+    if (envName && SECRETISH.test(envName) && (typeof v !== 'object' || v === null)) return '<redacted>';
+    if (Array.isArray(v)) return v.map(scrub);
+    if (v && typeof v === 'object') {
+      const o = { ...(v as Record<string, unknown>) };
+      if (typeof o.name === 'string' && SECRETISH.test(o.name) && o.value !== undefined) o.value = '<redacted>';
+      for (const [k, x] of Object.entries(o)) if (x && typeof x === 'object') o[k] = scrub(x);
+      return o;
+    }
+    return v;
+  };
+  return { path: c.path, before: scrub(c.before), after: scrub(c.after) };
+}
+
 function brief(o: KubeObject): Record<string, unknown> {
   const base: Record<string, unknown> = { name: o.metadata.name, namespace: o.metadata.namespace, age: formatAge(o.metadata.creationTimestamp) };
   switch (o.kind) {
@@ -95,9 +116,9 @@ export class FeatureService {
   }
 
   async scan(namespace: string | undefined): Promise<SecurityReport & { notes: string[] }> {
-    const { rest, discovery } = this.s();
+    const { rest, discovery, serverVersion } = this.s();
     const { input, notes } = await scanInventory(rest, discovery, namespace || undefined);
-    return { ...runSecurityScan(input), notes };
+    return { ...runSecurityScan({ ...input, serverVersion }), notes };
   }
 
   /** Applies a finding's fix as a strategic merge patch (dry run first is up to the caller). */

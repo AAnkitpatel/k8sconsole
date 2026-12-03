@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DEFAULT_SETTINGS, type AppSettings } from '../shared/types';
 import { isEcsArn, isValidEcsName, isValidProfileName, isValidRegion, isValidRoleArn } from '../shared/ecs';
+import { isValidImageRef } from '../shared/images';
 
 /** Coerces untrusted input into a valid settings object, dropping unknown keys and bad values. */
 export function sanitizeSettings(input: unknown, base: AppSettings = DEFAULT_SETTINGS): AppSettings {
@@ -61,6 +62,8 @@ export function sanitizeSettings(input: unknown, base: AppSettings = DEFAULT_SET
   if (typeof src.mcpPort === 'number' && Number.isInteger(src.mcpPort) && src.mcpPort >= 1024 && src.mcpPort <= 65535) out.mcpPort = src.mcpPort;
   const disabled = strArray(src.disabledExtensions);
   if (disabled) out.disabledExtensions = [...new Set(disabled.filter((d) => /^[a-z0-9][a-z0-9-]{0,62}$/.test(d)))];
+  if (typeof src.changeTracking === 'boolean') out.changeTracking = src.changeTracking;
+  if (isValidImageRef(src.debugImage)) out.debugImage = src.debugImage as string;
   return out;
 }
 

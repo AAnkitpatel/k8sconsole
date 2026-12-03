@@ -5,6 +5,9 @@ import type { GitOpsAction, GitOpsItem } from './gitops';
 import type { CostReport, EcsCostLine } from './cost';
 import type { ImageScan, ImageUse } from './images';
 import type { ExtFinding, InstalledExtension } from './extensions';
+import type { Issue } from './issues';
+import type { ChangeQuery, ChangeRecord, ChangeTrackerStatus } from './changes';
+import type { CertInfo, CertManagerCert } from './certs';
 import type {
   AwsConnectRequest,
   AwsConnectionStatus,
@@ -208,6 +211,14 @@ export interface InvokeApi {
   'mcp:setEnabled': (enabled: boolean, port?: number) => { enabled: boolean; running: boolean; url: string; token: string; error?: string; calls: Array<{ at: number; tool: string; ok: boolean }> };
   'mcp:regenerateToken': () => { enabled: boolean; running: boolean; url: string; token: string; error?: string; calls: Array<{ at: number; tool: string; ok: boolean }> };
 
+  'issues:list': (namespace?: string) => { issues: Issue[]; notes: string[]; checkedAt: number };
+  'changes:list': (query?: ChangeQuery) => ChangeRecord[];
+  'changes:status': () => ChangeTrackerStatus;
+  'certs:list': (namespace?: string) => { certificates: CertInfo[]; certManager: CertManagerCert[]; notes: string[] };
+  'action:setImage': (ref: ResourceRef, namespace: string, name: string, changes: Array<{ container: string; image: string; init?: boolean }>, dryRun: boolean) => KubeObject;
+  'action:debugPod': (namespace: string, pod: string, target?: string, image?: string) => { container: string };
+  'search:objects': (query: string, namespace?: string) => Array<{ apiVersion: string; kind: string; namespace?: string; name: string }>;
+
   'app:info': () => { version: string; electron: string; chrome: string; node: string; platform: string };
   'app:openExternal': (url: string) => void;
 }
@@ -258,6 +269,7 @@ export const INVOKE_METHODS: InvokeMethod[] = [
   'images:list', 'images:ecs', 'images:scan',
   'extensions:list', 'extensions:installFile', 'extensions:installJson', 'extensions:remove', 'extensions:setEnabled', 'extensions:findings', 'extensions:openFolder',
   'mcp:status', 'mcp:setEnabled', 'mcp:regenerateToken',
+  'issues:list', 'changes:list', 'changes:status', 'certs:list', 'action:setImage', 'action:debugPod', 'search:objects',
   'app:info', 'app:openExternal',
 ];
 

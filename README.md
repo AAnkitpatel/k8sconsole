@@ -22,10 +22,15 @@
 | **Monitor** | Live CPU, memory, network and disk with history charts, per-node and per-pod drill-downs, and request/limit markers. Data comes from the kubelet Summary API (agent-free) or metrics-server. |
 | **Logs & shells** | Streaming logs (follow, previous, timestamps, since/tail, search, download) and interactive pod shells. |
 | **Integrated terminal** | Tabbed zsh/bash. *Cluster shell* tabs bind `kubectl` to the selected cluster and namespace without editing your kubeconfig, with kubectl completion and inline, context-aware command suggestions. |
-| **Security Scan** | Pod security, RBAC and network-exposure checks with a posture score, plain-language remediation, and one-click fixes that dry-run first. |
+| **Issues** | One ranked list of what is broken right now: crash loops, image pull errors, unschedulable or stuck pods, failed rollouts and jobs, Services without ready pods, missing Ingress backends, unbound volumes, unhealthy nodes, autoscalers that cannot scale, failing GitOps objects and certificates about to expire. Each row names the root object and a next step, and **Ask Assistant** hands it to the AI for a root cause. |
+| **Change History** | Field-level diffs of every change to workloads, Services, Ingresses, ConfigMaps, Secrets (values hashed), autoscalers, policies, RBAC and node cordons while you are connected, with the tool that made each change. Also per object in a *Changes* tab. |
+| **Cluster Audit** | 50+ checks across security (pod security, RBAC, network exposure), reliability (single replicas, missing or blocking disruption budgets, no spread, autoscalers without requests) and efficiency (unused ConfigMaps, Secrets and volumes, released volumes, Jobs never cleaned up), plus API versions removed in newer Kubernetes releases. CIS Benchmark and NSA/CISA labels, a security score, one-click fixes that dry-run first, and an annotation to opt objects out. |
+| **Certificates** | Every TLS certificate in Secrets with expiry, names, issuer, the Ingresses that use it and its cert-manager status. Only metadata reaches the window. |
+| **Compare & debug** | Compare any two objects side by side (for example staging vs production), set container images with a dry run, and add an ephemeral debug container to a running pod with a shell in it. |
+| **Command palette** | Ctrl/⌘+K to jump to any view, kind, namespace, cluster or object by name. `g` shortcuts (`g i` Issues, `g p` Pods…), `/` to filter, `?` for the full list. |
 | **Access** | "Who can…?" answers, a permission matrix for any user, group or service account, your own access, and a visual Role/binding editor. |
 | **Helm** | Releases, values, manifests, history, rollback, upgrade and uninstall, plus repositories, chart search, README/values and install with server-side dry run. |
-| **AI Assistant** | Ask about your Kubernetes or ECS clusters in plain language. It investigates with read-only tools (resources, events, logs, metrics, ECS tasks and CloudWatch logs) and drafts fixes for you to review, dry-run and apply. It never changes anything on its own. Uses your own Claude API key; secret values and environment values are never sent. |
+| **AI Assistant** | Ask about your Kubernetes or ECS clusters in plain language. It investigates with read-only tools (issues, recent changes, resources, events, logs, metrics, certificates, ECS tasks and CloudWatch logs) and drafts fixes for you to review, dry-run and apply. It never changes anything on its own. Uses your own Claude API key; secret values and environment values are never sent. |
 | **Amazon ECS** | A second workspace in the same app. Connect with an AWS profile (access keys, IAM Identity Center/SSO, `role_arn` profiles, credential process) or the default credential chain (environment, EC2 instance profile, ECS task role), optionally assuming an IAM role. **Read-only by default**: changes are blocked in the app until you switch it off. Clusters, services (deployments, events, target health, CPU/memory), tasks with stop reasons and exit codes, task definitions with JSON editing and revisions, CloudWatch logs per task or per service with live follow and filter patterns, a service map (load balancer → target group → service → tasks), an events feed, a security scan, and an *AWS shell* terminal bound to the profile and region. With write access: scale, redeploy, deploy or roll back a revision, enable ECS Exec, stop or run tasks, register revisions, create and delete services, each with a confirmation. |
 | **GitOps** | Flux and Argo CD objects with sync, health, source, revision and errors. Reconcile, suspend and resume (Flux); refresh and sync (Argo CD). |
 | **Cost** | Estimated monthly cost by namespace and workload, idle and unallocated cost, and rightsizing recommendations from live usage. For ECS, Fargate cost per service with smaller task-size suggestions. Rates are editable. |
@@ -62,6 +67,8 @@ Your settings stay in `~/.config/K8sConsole/` (Linux), `~/Library/Application Su
 | Settings | Settings view; stored in `settings.json` in the settings folder above (owner-only permissions on Linux and macOS) |
 | AI Assistant | Open ✦ Assistant and add a Claude API key. It's encrypted with your OS keyring. Alternatively set `ANTHROPIC_API_KEY`. Choose the model, effort and log access in Settings. |
 | Helm | `helm` on `PATH`, or set its path in Settings |
+| Change history and debugging | Settings → *Change history and debugging*: turn recording off, or choose the debug container image (default `busybox:1.37`). |
+| Audit opt-out | Annotate an object or namespace with `k8sconsole.io/ignore-checks: <rule>,<rule>` (or `*`). |
 | MCP server | Settings → MCP server: enable it, then copy the `claude mcp add …` command or the JSON config into your AI tool. |
 | Extensions | Extensions view → *Add from JSON* or *Install file…*, or put `<id>/extension.json` in the extensions folder (*Open folder*). The format is in [`docs/EXTENSIONS.md`](docs/EXTENSIONS.md). |
 | Image scanning | Install the [Trivy Operator](https://aquasecurity.github.io/trivy-operator/) in the cluster, or the `trivy` CLI on this computer. |
@@ -74,6 +81,8 @@ Your settings stay in `~/.config/K8sConsole/` (Linux), `~/Library/Application Su
 - AWS connections are read-only unless you switch that off: every create, update, stop or delete call is refused before it leaves the app. For extra safety, connect with an IAM role or profile that only has read permissions.
 - The window that shows the UI is sandboxed: it has no direct access to your files, credentials or the network.
 - The AI Assistant is optional and off until you add a key. When used, your question and the cluster data needed to answer it go to the Claude API. Secret values are never included. Log access can be turned off.
+- Change history is kept in memory only and cleared when you disconnect. Secret values are recorded as short hashes, never as values.
+- TLS certificates are parsed in the background process; the window only receives names, dates and issuers. Private keys are never read.
 - There's no telemetry, no account and no licence server.
 
 ## Troubleshooting

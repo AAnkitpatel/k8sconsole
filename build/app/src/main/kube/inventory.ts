@@ -30,7 +30,7 @@ export function refFor(discovery: ApiResourceInfo[], group: string, kind: string
 }
 
 /** Lists one kind; missing permissions or kinds yield an empty list and a note instead of failing. */
-async function safeList(rest: KubeRest, ref: ResourceRef | null, namespace: string | undefined, notes: string[]): Promise<KubeObject[]> {
+export async function safeList(rest: KubeRest, ref: ResourceRef | null, namespace: string | undefined, notes: string[]): Promise<KubeObject[]> {
   if (!ref) return [];
   try {
     const items = (await listResources(rest, { resource: ref, namespace: ref.namespaced ? namespace : undefined })).items;
@@ -84,12 +84,20 @@ export async function scanInventory(rest: KubeRest, discovery: ApiResourceInfo[]
     ['apps', 'ReplicaSet'],
     ['', 'Pod'],
   ];
-  const [workloads, rbac, namespaces, networkPolicies, services] = await Promise.all([
+  const [workloads, rbac, namespaces, networkPolicies, services, configMaps, secrets, pvcs, pvs, pdbs, hpas, ingresses] = await Promise.all([
     Promise.all(workloadKinds.map(([g, k]) => safeList(rest, refFor(discovery, g, k), namespace, notes))).then((l) => l.flat()),
     rbacInventory(rest, discovery),
     safeList(rest, refFor(discovery, '', 'Namespace'), undefined, notes),
     safeList(rest, refFor(discovery, 'networking.k8s.io', 'NetworkPolicy'), namespace, notes),
     safeList(rest, refFor(discovery, '', 'Service'), namespace, notes),
+    safeList(rest, refFor(discovery, '', 'ConfigMap'), namespace, notes),
+    // safeList keeps only Secret metadata and type.
+    safeList(rest, refFor(discovery, '', 'Secret'), namespace, notes),
+    safeList(rest, refFor(discovery, '', 'PersistentVolumeClaim'), namespace, notes),
+    namespace ? Promise.resolve([] as KubeObject[]) : safeList(rest, refFor(discovery, '', 'PersistentVolume'), undefined, notes),
+    safeList(rest, refFor(discovery, 'policy', 'PodDisruptionBudget'), namespace, notes),
+    safeList(rest, refFor(discovery, 'autoscaling', 'HorizontalPodAutoscaler'), namespace, notes),
+    safeList(rest, refFor(discovery, 'networking.k8s.io', 'Ingress'), namespace, notes),
   ]);
   notes.push(...rbac.notes);
   const inNs = <T extends KubeObject>(l: T[]) => (namespace ? l.filter((o) => !o.metadata.namespace || o.metadata.namespace === namespace) : l);
@@ -101,6 +109,13 @@ export async function scanInventory(rest: KubeRest, discovery: ApiResourceInfo[]
       namespaces: namespace ? namespaces.filter((n) => n.metadata.name === namespace) : namespaces,
       networkPolicies,
       services,
+      configMaps,
+      secrets,
+      pvcs,
+      pvs,
+      pdbs,
+      hpas,
+      ingresses,
     },
     notes,
   };

@@ -30,10 +30,17 @@ import { CostView } from './views/CostView';
 import { ImagesView } from './views/ImagesView';
 import { ExtensionsView } from './views/ExtensionsView';
 import { useEcs } from './ecs/state';
+import { IssuesView } from './views/IssuesView';
+import { ChangesView } from './views/ChangesView';
+import { CertificatesView } from './views/CertificatesView';
+import { CommandPalette, ShortcutHelp, isTyping, type ObjectHit, type PaletteCommand } from './components/CommandPalette';
 
 type View =
   | { type: 'clusters' }
   | { type: 'overview' }
+  | { type: 'issues' }
+  | { type: 'changes' }
+  | { type: 'certs' }
   | { type: 'monitor' }
   | { type: 'map' }
   | { type: 'timeline' }
@@ -87,6 +94,15 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
   const [termOpen, setTermOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [execRequest, setExecRequest] = useState<{ id: number; target: EcsExecTarget } | null>(null);
+  const [assistantRequest, setAssistantRequest] = useState<{ id: number; text: string } | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const askAssistant = useCallback((text: string) => {
+    setAssistantRequest((r) => ({ id: (r?.id ?? 0) + 1, text }));
+    setAssistantOpen(true);
+  }, []);
+  // Latest "g <letter>" handler; the keydown listener is installed once.
+  const goRef = useRef<(key: string) => boolean>(() => false);
   const { selection } = useSelection();
   const ecsContext = useEcsAssistantContext();
   const ecsDock = useEcsDock();
@@ -163,7 +179,39 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
   }, [refreshKubeconfigs, connect, setSettings]);
 
   useEffect(() => {
+    let gPending = 0;
     const onKey = (e: KeyboardEvent) => {
+      const inTerminal = !!(e.target as HTMLElement | null)?.closest?.('.xterm');
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k' && !inTerminal) {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e) && !document.querySelector('.modal, .palette')) {
+        if (gPending && Date.now() - gPending < 1500) {
+          gPending = 0;
+          if (goRef.current(e.key)) e.preventDefault();
+          return;
+        }
+        if (e.key === 'g') {
+          gPending = Date.now();
+          return;
+        }
+        if (e.key === '?') {
+          e.preventDefault();
+          setHelpOpen(true);
+          return;
+        }
+        if (e.key === '/') {
+          const box = document.querySelector<HTMLInputElement>('.content input.search, .content input[type="search"]');
+          if (box) {
+            e.preventDefault();
+            box.focus();
+            box.select();
+          }
+          return;
+        }
+      }
       if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-9]$/.test(e.key) && hotbarRef.current.connect) {
         const id = hotbarRef.current.ids[Number(e.key) - 1];
         if (id) {
@@ -211,6 +259,64 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
 
   // Stay mounted on a transient health-check failure: watches reconnect on their own.
   const connected = status.state === 'connected' || (status.state === 'error' && !!status.contextId && discovery.length > 0);
+
+  const openCatalog = useCallback(
+    (plural: string) => {
+      const c = available.find((x) => x.plural === plural);
+      if (c) setView({ type: 'resource', ref: { apiVersion: c.apiVersion, kind: c.kind, plural: c.plural, namespaced: c.namespaced }, title: c.title });
+      return !!c;
+    },
+    [available],
+  );
+  goRef.current = (key: string) => {
+    if (ws !== 'kubernetes' || !connected) return false;
+    const views: Record<string, View> = { o: { type: 'overview' }, i: { type: 'issues' }, m: { type: 'monitor' }, c: { type: 'changes' }, a: { type: 'security' }, t: { type: 'timeline' }, h: { type: 'helm' }, x: { type: 'certs' } };
+    if (views[key]) {
+      setView(views[key]);
+      return true;
+    }
+    const plural: Record<string, string> = { p: 'pods', d: 'deployments', s: 'services' };
+    return plural[key] ? openCatalog(plural[key]) : false;
+  };
+  const commands = useMemo<PaletteCommand[]>(() => {
+    const out: PaletteCommand[] = [];
+    const go = (id: string, label: string, v: View, keys?: string) => out.push({ id, label, group: 'Go to', keys, run: () => setView(v) });
+    if (ws === 'kubernetes' && connected) {
+      go('overview', 'Overview', { type: 'overview' }, 'g o');
+      go('issues', 'Issues', { type: 'issues' }, 'g i');
+      go('monitor', 'Monitor', { type: 'monitor' }, 'g m');
+      go('map', 'Cluster Map', { type: 'map' });
+      go('timeline', 'Event Timeline', { type: 'timeline' }, 'g t');
+      go('changes', 'Change History', { type: 'changes' }, 'g c');
+      go('audit', 'Cluster Audit', { type: 'security' }, 'g a');
+      go('certs', 'Certificates', { type: 'certs' }, 'g x');
+      go('access', 'Access', { type: 'access' });
+      go('crds', 'Custom Resources', { type: 'crds' });
+      go('helm', 'Helm Releases', { type: 'helm' }, 'g h');
+      go('portforwards', 'Port Forwards', { type: 'portforwards' });
+      go('gitops', 'GitOps', { type: 'gitops' });
+      go('cost', 'Cost', { type: 'cost' });
+      go('images', 'Image Vulnerabilities', { type: 'images' });
+      go('extensions', 'Extensions', { type: 'extensions' });
+      const keys: Record<string, string> = { pods: 'g p', deployments: 'g d', services: 'g s' };
+      for (const c of available) out.push({ id: `res:${c.plural}`, label: c.title, group: c.group, keys: keys[c.plural], run: () => openCatalog(c.plural) });
+      for (const n of status.canListNamespaces ? ['', ...status.namespaces] : status.namespaces)
+        out.push({ id: `ns:${n}`, label: n ? `Namespace: ${n}` : 'Namespace: all namespaces', group: 'Switch namespace', run: () => changeNamespace(n) });
+    }
+    if (ws === 'kubernetes') {
+      go('clusters', 'Clusters', { type: 'clusters' });
+      for (const c of contexts) out.push({ id: `ctx:${c.id}`, label: `Connect to ${c.name}`, group: 'Clusters', run: () => void connect(c.id) });
+    }
+    go('settings', 'Settings', { type: 'settings' });
+    out.push({ id: 'terminal', label: 'Toggle terminal', group: 'Commands', keys: 'Ctrl `', run: () => setTermOpen((o) => !o) });
+    out.push({ id: 'assistant', label: 'Toggle AI Assistant', group: 'Commands', run: () => setAssistantOpen((o) => !o) });
+    out.push({ id: 'ws-k8s', label: 'Switch to Kubernetes workspace', group: 'Commands', run: () => setWorkspace('kubernetes') });
+    out.push({ id: 'ws-ecs', label: 'Switch to Amazon ECS workspace', group: 'Commands', run: () => setWorkspace('ecs') });
+    out.push({ id: 'help', label: 'Keyboard shortcuts', group: 'Commands', keys: '?', run: () => setHelpOpen(true) });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ws, connected, available, contexts, status.namespaces, status.canListNamespaces, settings.lastNamespaces, openCatalog, connect]);
+  const openHit = useCallback((h: ObjectHit) => navigate({ kind: h.kind, apiVersion: h.apiVersion, namespace: h.namespace, name: h.name }), [navigate]);
   const activeContext = contexts.find((c) => c.id === status.contextId);
   const isActive = (v: View) => JSON.stringify(v) === JSON.stringify(view);
   const navButton = (v: View, label: string, testId?: string) => (
@@ -277,6 +383,7 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
         )}
         <nav className="nav">
           {navButton({ type: 'overview' }, 'Overview', 'nav-overview')}
+          {navButton({ type: 'issues' }, 'Issues', 'nav-issues')}
           {navButton({ type: 'monitor' }, 'Monitor', 'nav-monitor')}
           {connected &&
             NAV_GROUPS.map((g) => {
@@ -294,7 +401,9 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
               <div className="nav-group-title">Insights</div>
               {navButton({ type: 'map' }, 'Cluster Map', 'nav-map')}
               {navButton({ type: 'timeline' }, 'Event Timeline', 'nav-timeline')}
-              {navButton({ type: 'security' }, 'Security Scan', 'nav-security')}
+              {navButton({ type: 'changes' }, 'Change History', 'nav-changes')}
+              {navButton({ type: 'security' }, 'Cluster Audit', 'nav-security')}
+              {navButton({ type: 'certs' }, 'Certificates', 'nav-certs')}
               {navButton({ type: 'access' }, 'Access', 'nav-access')}
             </div>
           )}
@@ -384,6 +493,9 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
           <>
           {booted && view.type === 'clusters' && <ClustersView sources={sources} contexts={contexts} status={status} onConnect={(id) => void connect(id)} onRefresh={() => void refreshKubeconfigs()} pinned={settings.pinnedContexts} onTogglePin={togglePin} />}
           {booted && view.type === 'settings' && <SettingsView settings={settings} onChange={setSettings} />}
+          {connected && view.type === 'issues' && <IssuesView key={status.contextId ?? ''} namespace={namespace} onNavigate={navigate} onAsk={askAssistant} />}
+          {connected && view.type === 'changes' && <ChangesView key={status.contextId ?? ''} namespace={namespace} settings={settings} onNavigate={navigate} onSettings={setSettings} />}
+          {connected && view.type === 'certs' && <CertificatesView key={status.contextId ?? ''} namespace={namespace} onNavigate={navigate} />}
           {connected && view.type === 'monitor' && <MonitorView key={status.contextId ?? ''} namespace={namespace} />}
           {connected && view.type === 'map' && <ClusterMapView key={status.contextId ?? ''} namespace={namespace} onNavigate={navigate} />}
           {connected && view.type === 'timeline' && <EventTimelineView key={status.contextId ?? ''} namespace={namespace} onNavigate={navigate} />}
@@ -428,6 +540,7 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
           open={assistantOpen}
           onClose={() => setAssistantOpen(false)}
           dark={dark}
+          request={assistantRequest}
           context={ws === 'ecs' ? ecsContext : [
             `cluster context: ${activeContext?.name ?? 'not connected'}${status.serverVersion ? ` (Kubernetes ${status.serverVersion})` : ''}`,
             `namespace: ${namespace || 'all namespaces'}`,
@@ -438,6 +551,8 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
             .join('\n')}
         />
         </div>
+        <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} namespace={namespace} connected={connected && ws === 'kubernetes'} onOpenObject={openHit} />
+        {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
         <TerminalDock open={termOpen} onClose={() => setTermOpen(false)} connected={connected} namespace={namespace} dark={dark} contextName={activeContext?.name} aws={ecsDock} execRequest={execRequest} typeRequest={typeRequest} />
       </main>
     </div>

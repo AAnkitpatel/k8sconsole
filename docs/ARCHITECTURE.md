@@ -5,6 +5,9 @@
 │ main.ts           window, CSP, app:// protocol, menu, single instance, IPC, key storage │
 │ controller.ts     one handler per IPC method; session lifecycle; health check            │
 │ features.ts       graph, security scan/fix, access queries, assistant tool host          │
+│ insights.ts       Issues queue, certificates, set image, debug containers, search        │
+│ changes.ts        change history: watches tracked kinds, field diffs, kept in memory     │
+│ certs.ts          X.509 parsing of TLS Secrets (metadata only leaves this module)         │
 │ assistant.ts      Claude tool loop (official SDK, streaming, refusal fallbacks)          │
 │ terminal*.ts      node-pty sessions; zsh/bash bootstrap; kubectl suggestions             │
 │ helm.ts           helm CLI via execFile: releases, repos, search, install/upgrade        │
@@ -30,10 +33,12 @@
 ┌──────────────┴──────────────── Renderer (React 19, app://renderer) ──────────────────────┐
 │ Shell: sidebar (catalog ∩ discovery), context and namespace pickers, status, docks       │
 │ Kubernetes: Clusters, Overview, Monitor, resources, Cluster Map, Event Timeline,         │
-│        Security, Access, Custom Resources, Helm, Port Forwards                            │
+│        Issues, Change History, Cluster Audit, Certificates, Access, Custom Resources,     │
+│        Helm, Port Forwards, GitOps, Cost, Images, Extensions; command palette (Ctrl+K)    │
 │ Amazon ECS: Connect, Overview, Monitor, Services, Tasks, Task Definitions, Service Map,  │
 │        Events, Security Scan                                                              │
-│ Panels: details (overview/YAML/events/relations/logs/shell), terminal dock, assistant     │
+│ Panels: details (overview/YAML/events/relations/changes/logs/shell), compare, set image,  │
+│        debug container, terminal dock, assistant                                          │
 └───────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 

@@ -2,6 +2,7 @@ import { McpSettings } from './ExtensionsView';
 import { useEffect, useState } from 'react';
 import type { AppSettings, AssistantStatus } from '../../shared/types';
 import { call, errorMessage } from '../lib/api';
+import { isValidImageRef } from '../../shared/images';
 import { useToast } from '../components/Dialogs';
 
 export function SettingsView({ settings, onChange }: { settings: AppSettings; onChange: (s: AppSettings) => void }) {
@@ -10,6 +11,8 @@ export function SettingsView({ settings, onChange }: { settings: AppSettings; on
   const [helm, setHelm] = useState<{ available: boolean; version?: string; path?: string } | null>(null);
   const [helmPath, setHelmPath] = useState(settings.helmPath);
   const [tail, setTail] = useState(String(settings.logTailLines));
+  const [debugImage, setDebugImage] = useState(settings.debugImage);
+  const debugValid = isValidImageRef(debugImage.trim());
   const [ai, setAi] = useState<AssistantStatus | null>(null);
   useEffect(() => {
     void call('assistant:status').then(setAi);
@@ -64,6 +67,17 @@ export function SettingsView({ settings, onChange }: { settings: AppSettings; on
         <label className="check">
           <input type="checkbox" checked={settings.logTimestamps} onChange={(e) => void update({ logTimestamps: e.target.checked })} /> Show timestamps by default
         </label>
+      </section>
+      <section className="panel">
+        <h3>Change history and debugging</h3>
+        <label className="check">
+          <input type="checkbox" checked={settings.changeTracking} onChange={(e) => void update({ changeTracking: e.target.checked })} data-testid="setting-change-tracking" /> Record changes to workloads, config, policies and RBAC while connected (kept in memory only; Secret values are stored as hashes)
+        </label>
+        <label className="field inline">
+          <span>Debug container image</span>
+          <input className="mono" value={debugImage} onChange={(e) => setDebugImage(e.target.value)} onBlur={() => debugValid && debugImage.trim() !== settings.debugImage && void update({ debugImage: debugImage.trim() })} aria-invalid={!debugValid} aria-label="Debug container image" />
+        </label>
+        {!debugValid && <div className="field-error">Enter an image reference such as busybox:1.37 or nicolaka/netshoot:v0.13.</div>}
       </section>
       <section className="panel">
         <h3>YAML</h3>

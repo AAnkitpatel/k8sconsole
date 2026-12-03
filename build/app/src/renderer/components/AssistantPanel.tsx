@@ -20,6 +20,12 @@ const TOOL_LABEL: Record<string, string> = {
   get_pod_logs: 'Read logs',
   get_metrics: 'Read metrics',
   run_security_scan: 'Ran security scan',
+  cluster_issues: 'Checked issues',
+  recent_changes: 'Read change history',
+  list_certificates: 'Read certificates',
+  gitops_status: 'Read GitOps status',
+  cost_report: 'Read cost report',
+  image_vulnerabilities: 'Read image vulnerabilities',
   propose_change: 'Prepared a change',
 };
 
@@ -166,11 +172,19 @@ function Setup({ status, onChange }: { status: AssistantStatus; onChange: (s: As
   );
 }
 
-const SUGGESTIONS = ['Why are pods failing in this namespace?', 'Summarize the health of this cluster.', 'What are the most important security issues to fix first?', 'Explain the selected resource and check it for problems.'];
+const SUGGESTIONS = ['What is broken in this cluster right now?', 'Why are pods failing in this namespace?', 'Summarize the health of this cluster.', 'What are the most important security issues to fix first?', 'Explain the selected resource and check it for problems.'];
 
-export function AssistantPanel({ open, onClose, dark, context }: { open: boolean; onClose: () => void; dark: boolean; context: string }) {
+export function AssistantPanel({ open, onClose, dark, context, request }: { open: boolean; onClose: () => void; dark: boolean; context: string; request?: { id: number; text: string } | null }) {
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [conversation, setConversation] = useState(() => crypto.randomUUID());
+  // The event listener reads the id from a ref, so events of a conversation started a moment ago are never dropped.
+  const conversationRef = useRef(conversation);
+  const startConversation = () => {
+    const id = crypto.randomUUID();
+    conversationRef.current = id;
+    setConversation(id);
+    return id;
+  };
   const [items, setItems] = useState<Item[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -184,7 +198,7 @@ export function AssistantPanel({ open, onClose, dark, context }: { open: boolean
   useEffect(
     () =>
       on('assistant:event', (e) => {
-        if (e.conversationId !== conversation) return;
+        if (e.conversationId !== conversationRef.current) return;
         if (e.type === 'done') return setBusy(false);
         setItems((list) => {
           const copy = [...list];
@@ -200,7 +214,7 @@ export function AssistantPanel({ open, onClose, dark, context }: { open: boolean
           return copy;
         });
       }),
-    [conversation],
+    [],
   );
 
   useEffect(() => {
@@ -219,9 +233,30 @@ export function AssistantPanel({ open, onClose, dark, context }: { open: boolean
     });
   };
 
+  // A question asked from elsewhere in the app (for example "Ask Assistant" on an issue) starts a fresh chat.
+  const handled = useRef(0);
+  useEffect(() => {
+    if (!request || request.id === handled.current || !status) return;
+    handled.current = request.id;
+    if (!status.configured || busy) {
+      setInput(request.text);
+      return;
+    }
+    void call('assistant:reset', conversation);
+    const id = startConversation();
+    setItems([{ role: 'user', text: request.text, tools: [], proposals: [] }]);
+    setInput('');
+    setBusy(true);
+    void call('assistant:send', id, request.text, context).catch((e) => {
+      setBusy(false);
+      setItems((x) => [...x, { role: 'assistant', text: '', tools: [], proposals: [], error: errorMessage(e) }]);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request, status]);
+
   const reset = () => {
     void call('assistant:reset', conversation);
-    setConversation(crypto.randomUUID());
+    startConversation();
     setItems([]);
     setBusy(false);
   };

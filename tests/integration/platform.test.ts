@@ -178,11 +178,13 @@ report:
     expect(withUsage.hasUsage).toBe(true);
     expect(withUsage.byWorkload.find((w) => w.workload === 'Deployment/web')!.cpuUseMillis).toBeGreaterThanOrEqual(0);
     h()['monitor:stop']();
-    // Rates come from settings.
+    // Rates come from settings. The baseline is taken with the same usage samples as the doubled estimate:
+    // on a fresh cluster, usage above requests changes the totals once Monitor has sampled.
+    const base = await h()['cost:cluster']('kube-system');
     h()['settings:update']({ costPrices: { cpuHour: 0.08096, memGiBHour: 0.00889, currency: 'EUR' } });
     const doubled = await h()['cost:cluster']('kube-system');
     expect(doubled.prices.currency).toBe('EUR');
-    expect(doubled.total.monthly).toBeCloseTo(ns.total.monthly * 2, 1);
+    expect(doubled.total.monthly).toBeCloseTo(base.total.monthly * 2, 1);
   }, 60_000);
 
   it('installs an extension and evaluates its rules against the cluster', async () => {

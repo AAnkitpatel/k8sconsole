@@ -4,6 +4,24 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-03
+
+### Added
+- **Issues.** One ranked queue of what is broken right now, with one row per root object (pods are grouped under their Deployment, StatefulSet, DaemonSet or CronJob). It covers crash loops, image pull and container config errors, OOM kills, unschedulable, stuck and not-ready pods, stuck rollouts, unavailable DaemonSets and StatefulSets, failed Jobs, Services with no or no ready endpoints, Ingresses pointing to missing Services, lost and pending volume claims, unhealthy nodes, autoscalers that cannot scale, failing GitOps objects and certificates expiring within 14 days. Each issue has a next step, and **Ask Assistant** starts an AI investigation of it.
+- **Change history.** While connected, changes to Deployments, StatefulSets, DaemonSets, CronJobs, Services, Ingresses, ConfigMaps, Secrets, autoscalers, disruption budgets, network policies, RBAC objects and node cordons are recorded as field-level diffs with the field manager that made them. A *Change History* view and a per-object *Changes* tab show them. History is kept in memory only; Secret values are stored as hashes.
+- **Compare.** Any two objects of the same kind side by side (for example the same Deployment in two namespaces), ignoring server-assigned fields, with configuration-only and differences-only views.
+- **Certificates.** TLS certificates found in Secrets with expiry, subject names, issuer, the Ingresses that use them and their cert-manager Certificate. Certificates are parsed in the background process and only metadata reaches the window.
+- **Command palette and keyboard shortcuts.** Ctrl/⌘+K jumps to views, resource kinds, namespaces, clusters and objects by name. `g` then a letter navigates (`g i` Issues, `g p` Pods, `g d` Deployments, `g c` Change History…), `/` focuses the current filter and `?` lists every shortcut.
+- **Set image** for Deployments, StatefulSets, DaemonSets, ReplicaSets and CronJobs, with a required dry run.
+- **Debug container.** Adds an ephemeral container (image configurable in Settings) to a running pod, sharing the target container's processes, and opens a shell in it.
+- AI assistant and MCP tools `cluster_issues`, `recent_changes` and `list_certificates`.
+
+### Changed
+- **Security Scan is now Cluster Audit**, with 52 rules (28 new): reliability (single replica, missing or drain-blocking PodDisruptionBudgets, no spread, autoscalers on containers without requests, pending claims), efficiency (unused ConfigMaps, Secrets and claims, released volumes, finished Jobs without a TTL), more security checks (runtime socket mounts, UID 0, host ports, unmasked /proc, unsafe sysctls, AppArmor disabled, privilege escalation verbs, pod exec and nodes/proxy access, anonymous bindings, open LoadBalancers, Ingresses without TLS, credentials in ConfigMaps) and **removed API versions** still used by manifests or tools (from last-applied configuration and managed fields). Findings carry CIS Benchmark and NSA/CISA labels, and objects or namespaces can opt out with the `k8sconsole.io/ignore-checks` annotation. The security score still counts security findings only.
+
+### Fixed
+- Assistant replies to a conversation started from elsewhere in the app no longer lose their first streamed event.
+
 ## [1.4.0] - 2026-10-30
 
 ### Added
@@ -70,7 +88,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - logs, pod shells, an integrated terminal, port forwarding
   - Security Scan with fixes, Access (who-can, permission matrix, role editor), Helm, and the AI Assistant
 
-[Unreleased]: https://github.com/AAnkitpatel/k8sconsole/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/AAnkitpatel/k8sconsole/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.5.0
 [1.4.0]: https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.4.0
 [1.3.0]: https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.3.0
 [1.2.1]: https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.2.1

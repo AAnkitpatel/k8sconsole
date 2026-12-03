@@ -229,6 +229,10 @@ export interface AppSettings {
   mcpPort: number;
   /** Ids of installed extensions that are switched off. */
   disabledExtensions: string[];
+  /** Record changes of tracked objects while connected (kept in memory only). */
+  changeTracking: boolean;
+  /** Image used for ephemeral debug containers. */
+  debugImage: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -253,6 +257,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   mcpEnabled: false,
   mcpPort: 3929,
   disabledExtensions: [],
+  changeTracking: true,
+  debugImage: 'busybox:1.37',
 };
 
 /** Result wrapper used for every IPC call so errors cross the bridge as data. */
