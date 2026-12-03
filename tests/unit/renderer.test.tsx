@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { GraphView } from '../../build/app/src/renderer/components/GraphView';
 import { ErrorBoundary } from '../../build/app/src/renderer/components/ErrorBoundary';
 import { ResourceTable, matchesFilter } from '../../build/app/src/renderer/components/ResourceTable';
@@ -237,5 +237,98 @@ describe('v1.5 views', () => {
     expect(screen.getByTestId('compare-summary').textContent).toBe('1 field differ.');
     expect(document.querySelector('.diff-del')?.textContent).toContain('replicas: 2');
     expect(document.querySelector('.diff-add')?.textContent).toContain('replicas: 5');
+  });
+});
+
+describe('v1.6 views', () => {
+  const bridge = (values: Record<string, unknown>, listeners: Record<string, (p: any) => void> = {}) => {
+    const calls: Array<[string, unknown[]]> = [];
+    (window as any).k8sc = {
+      invoke: async (m: string, ...args: unknown[]) => {
+        calls.push([m, args]);
+        return m in values ? { ok: true, value: typeof values[m] === 'function' ? (values[m] as any)(...args) : values[m] } : { ok: false, error: `unexpected ${m}` };
+      },
+      on: (e: string, l: (p: any) => void) => {
+        listeners[e] = l;
+        return () => undefined;
+      },
+    };
+    return calls;
+  };
+
+  it('shows upgrade blockers for the chosen target', async () => {
+    const { UpgradeView } = await import('../../build/app/src/renderer/views/UpgradeView');
+    const calls = bridge({
+      'upgrade:impact': (target: string) => ({
+        from: '1.31',
+        to: target,
+        steps: [target],
+        removedOnTheWay: [],
+        counts: { blocker: 1, warning: 0, info: 0 },
+        notes: [],
+        helmReleases: 2,
+        nodes: 1,
+        crds: 0,
+        findings: [{ id: 'helm:a/b', severity: 'blocker', category: 'helm', title: 'Helm release a/b uses removed APIs', detail: 'd', fix: 'Upgrade the chart', target: { kind: 'HelmRelease', namespace: 'a', name: 'b' } }],
+      }),
+    });
+    render(<UpgradeView serverVersion="v1.31.4+k3s1" onNavigate={() => undefined} />);
+    await screen.findByText('Helm release a/b uses removed APIs');
+    expect(screen.getByTestId('upgrade-blockers').textContent).toBe('1');
+    expect(calls[0][0]).toBe('upgrade:impact');
+    expect(calls[0][1][0]).toBe('1.32');
+    fireEvent.change(screen.getByTestId('upgrade-target'), { target: { value: '1.34' } });
+    await waitFor(() => expect(calls.some(([m, a]) => m === 'upgrade:impact' && a[0] === '1.34')).toBe(true));
+    fireEvent.click(screen.getByText('Helm release a/b uses removed APIs'));
+    expect(screen.getByText(/Upgrade the chart/)).toBeTruthy();
+  });
+
+  it('checks a network path and explains the verdict', async () => {
+    const { NetworkPathView } = await import('../../build/app/src/renderer/views/NetworkPathView');
+    const dir = (allowed: boolean, policies: string[]) => ({ allowed, isolated: policies.length > 0, policies, matches: [] });
+    const calls = bridge({
+      'resource:list': (req: any) => (req.resource.kind === 'Pod' ? [{ metadata: { name: 'client' } }] : [{ metadata: { name: 'api' } }]),
+      'netpath:check': { source: 'shop/client', destination: 'Service shop/api', service: 'api', allowed: false, notes: [], results: [{ backend: 'api-1', allowed: false, port: 8080, protocol: 'TCP', summary: 'Blocked by ingress policy on the destination', egress: dir(true, []), ingress: dir(false, ['deny-all']) }] },
+    });
+    render(<NetworkPathView namespace="shop" namespaces={['shop']} />);
+    await screen.findByRole('option', { name: 'client' });
+    fireEvent.change(screen.getByTestId('netpath-src-pod'), { target: { value: 'client' } });
+    await screen.findByRole('option', { name: 'api' });
+    fireEvent.change(screen.getByTestId('netpath-dst-name'), { target: { value: 'api' } });
+    fireEvent.change(screen.getByTestId('netpath-port'), { target: { value: '99999' } });
+    expect((screen.getByTestId('netpath-check') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('netpath-port'), { target: { value: '80' } });
+    fireEvent.click(screen.getByTestId('netpath-check'));
+    await screen.findByText(/Blocked: shop\/client cannot reach Service shop\/api/);
+    expect(screen.getByText(/Selected by: deny-all/)).toBeTruthy();
+    expect(calls.find(([m]) => m === 'netpath:check')![1][0]).toEqual({ srcNamespace: 'shop', srcPod: 'client', dstKind: 'Service', dstNamespace: 'shop', dstName: 'api', port: 80, protocol: 'TCP' });
+  });
+
+  it('asks before an MCP write and sends the answer', async () => {
+    const { McpConfirm } = await import('../../build/app/src/renderer/components/McpConfirm');
+    const listeners: Record<string, (p: any) => void> = {};
+    const calls = bridge({ 'mcp:pending': [], 'mcp:answer': true }, listeners);
+    render(<McpConfirm />);
+    await waitFor(() => expect(listeners['mcp:confirm']).toBeTruthy());
+    act(() => listeners['mcp:confirm']({ state: 'pending', request: { id: 'r1', tool: 'scale_workload', summary: 'Scale Deployment shop/web to 3 replicas', details: 'replicas: 2 → 3', reason: 'load', expiresAt: Date.now() + 60000 } }));
+    expect(screen.getByTestId('mcp-confirm-summary').textContent).toBe('Scale Deployment shop/web to 3 replicas');
+    expect(screen.getByText('load')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('mcp-approve'));
+    await waitFor(() => expect(calls.some(([m, a]) => m === 'mcp:answer' && a[0] === 'r1' && a[1] === true)).toBe(true));
+    await waitFor(() => expect(screen.queryByTestId('mcp-confirm')).toBeNull());
+  });
+
+  it('groups scanned images by vulnerability and by fix', async () => {
+    const { ImagesView } = await import('../../build/app/src/renderer/views/ImagesView');
+    const scan = { image: 'a:1', source: 'trivy', counts: { CRITICAL: 1, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 }, fixable: 1, vulns: [{ id: 'CVE-9', pkg: 'openssl', installed: '1', fixed: '2', severity: 'CRITICAL' }] };
+    bridge({ 'images:list': { images: [{ image: 'a:1', usedBy: ['shop/Deployment/a'], scan }], operator: false, trivyPath: null, notes: [] } });
+    render(<ImagesView source="kubernetes" namespace="shop" />);
+    await screen.findAllByTestId('image-row');
+    fireEvent.click(screen.getByTestId('vuln-pivot-cve'));
+    fireEvent.click(await screen.findByTestId('cve-row'));
+    expect(screen.getByTestId('cve-details').textContent).toContain('shop/Deployment/a');
+    fireEvent.click(screen.getByTestId('vuln-pivot-fix'));
+    fireEvent.click(await screen.findByTestId('fix-row'));
+    expect(screen.getByTestId('fix-details').textContent).toMatch(/Upgrading openssl from 1 to 2 resolves 1 vulnerability in 1 image/);
   });
 });

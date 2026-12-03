@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { AppSettings, AssistantStatus } from '../../shared/types';
 import { call, errorMessage } from '../lib/api';
 import { isValidImageRef } from '../../shared/images';
+import { parseServiceTarget } from '../../shared/integrations';
 import { useToast } from '../components/Dialogs';
 
 export function SettingsView({ settings, onChange }: { settings: AppSettings; onChange: (s: AppSettings) => void }) {
@@ -13,6 +14,11 @@ export function SettingsView({ settings, onChange }: { settings: AppSettings; on
   const [tail, setTail] = useState(String(settings.logTailLines));
   const [debugImage, setDebugImage] = useState(settings.debugImage);
   const debugValid = isValidImageRef(debugImage.trim());
+  const [claudePath, setClaudePath] = useState(settings.claudeCodePath);
+  const [promSvc, setPromSvc] = useState(settings.prometheusService);
+  const [costSvc, setCostSvc] = useState(settings.openCostService);
+  const promValid = !promSvc.trim() || !!parseServiceTarget(promSvc);
+  const costValid = !costSvc.trim() || !!parseServiceTarget(costSvc);
   const [ai, setAi] = useState<AssistantStatus | null>(null);
   useEffect(() => {
     void call('assistant:status').then(setAi);
@@ -80,6 +86,21 @@ export function SettingsView({ settings, onChange }: { settings: AppSettings; on
         {!debugValid && <div className="field-error">Enter an image reference such as busybox:1.37 or nicolaka/netshoot:v0.13.</div>}
       </section>
       <section className="panel">
+        <h3>Prometheus and OpenCost</h3>
+        <label className="check">
+          <input type="checkbox" checked={settings.metricsIntegrations} onChange={(e) => void update({ metricsIntegrations: e.target.checked })} data-testid="setting-metrics-integrations" /> Use Prometheus and OpenCost when the cluster runs them (Monitor history, actual cost). Queries go through the Kubernetes API server; nothing is installed.
+        </label>
+        <label className="field inline">
+          <span>Prometheus Service</span>
+          <input className="mono" placeholder="Detect (e.g. monitoring/prometheus-server:80)" value={promSvc} onChange={(e) => setPromSvc(e.target.value)} onBlur={() => promValid && promSvc.trim() !== settings.prometheusService && void update({ prometheusService: promSvc.trim() })} aria-invalid={!promValid} aria-label="Prometheus Service" disabled={!settings.metricsIntegrations} />
+        </label>
+        <label className="field inline">
+          <span>OpenCost Service</span>
+          <input className="mono" placeholder="Detect (e.g. opencost/opencost:9003)" value={costSvc} onChange={(e) => setCostSvc(e.target.value)} onBlur={() => costValid && costSvc.trim() !== settings.openCostService && void update({ openCostService: costSvc.trim() })} aria-invalid={!costValid} aria-label="OpenCost Service" disabled={!settings.metricsIntegrations} />
+        </label>
+        {(!promValid || !costValid) && <div className="field-error">Use namespace/name:port, for example monitoring/prometheus-operated:9090 (put https: before the name for TLS).</div>}
+      </section>
+      <section className="panel">
         <h3>YAML</h3>
         <label className="check">
           <input type="checkbox" checked={settings.hideManagedFields} onChange={(e) => void update({ hideManagedFields: e.target.checked })} /> Hide metadata.managedFields in the editor
@@ -95,8 +116,40 @@ export function SettingsView({ settings, onChange }: { settings: AppSettings; on
       </section>
       <section className="panel">
         <h3>AI Assistant</h3>
-        <p className="muted">
-          {ai ? (ai.configured ? `Connected using ${ai.source === 'stored-key' ? 'the API key saved on this computer (encrypted)' : 'ANTHROPIC_API_KEY from the environment'}.` : 'Not set up. Open the Assistant panel to add a Claude API key.') : 'Checking…'}
+        <label className="field inline">
+          <span>Runs through</span>
+          <select
+            value={settings.assistantProvider}
+            onChange={(e) =>
+              void update({ assistantProvider: e.target.value as AppSettings['assistantProvider'] }).then(() =>
+                call('assistant:status')
+                  .then(setAi)
+                  .catch(() => undefined),
+              )
+            }
+            aria-label="Assistant provider"
+            data-testid="setting-assistant-provider"
+          >
+            <option value="api">Claude API (API key)</option>
+            <option value="claude-code">Claude Code (your Claude login, no API key)</option>
+          </select>
+        </label>
+        {settings.assistantProvider === 'claude-code' && (
+          <label className="field inline">
+            <span>claude executable</span>
+            <input placeholder="Look up on PATH and usual install folders" value={claudePath} onChange={(e) => setClaudePath(e.target.value)} onBlur={() => claudePath.trim() !== settings.claudeCodePath && void update({ claudeCodePath: claudePath.trim() }).then(() => call('assistant:status').then(setAi))} aria-label="Claude Code path" />
+          </label>
+        )}
+        <p className="muted" data-testid="assistant-provider-status">
+          {!ai
+            ? 'Checking…'
+            : ai.provider === 'claude-code'
+              ? ai.claudeCodePath
+                ? `Using Claude Code at ${ai.claudeCodePath}. It runs with your Claude login and only K8sConsole's tools (no shell, files or web); conversations are not saved to Claude Code history.`
+                : 'Claude Code was not found. Install it and sign in once, or set the path above.'
+              : ai.configured
+                ? `Connected using ${ai.source === 'stored-key' ? 'the API key saved on this computer (encrypted)' : 'ANTHROPIC_API_KEY from the environment'}.`
+                : 'Not set up. Open the Assistant panel to add a Claude API key.'}
         </p>
         <label className="field inline">
           <span>Model</span>

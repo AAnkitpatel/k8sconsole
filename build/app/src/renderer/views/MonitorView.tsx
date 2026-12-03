@@ -3,6 +3,7 @@ import type { MonitorSnapshot, NodeStat, PodStat, UsageHistory } from '../../sha
 import { formatBytes, formatCpu } from '../../shared/format';
 import { call, errorMessage, on } from '../lib/api';
 import { LineChart, SERIES, Sparkline, UsageBar } from '../components/charts';
+import { PromHistory } from '../components/PromHistory';
 
 const RANGES = [
   { label: '5m', sec: 300 },
@@ -181,6 +182,8 @@ export function MonitorView({ namespace }: { namespace: string }) {
           <UsageCharts h={ch} label="Cluster" cpuCap={c.cpuAllocMillis} memCap={c.memAllocBytes} showNet={hasNet} />
         </div>
       )}
+
+      <PromHistory namespace={namespace} />
 
       <section className="panel mon-section">
         <h3>Nodes ({snap.nodes.length})</h3>

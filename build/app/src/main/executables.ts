@@ -46,3 +46,16 @@ export function findExecutable(
   }
   return null;
 }
+
+/** Claude Code: an explicit path, then PATH, then the usual install locations (desktop apps often start without the shell's PATH). */
+export function findClaudeCode(home: string, explicit?: string, platform: Platform = process.platform, exists: (p: string) => boolean = (p) => isRunnable(p, platform)): string | null {
+  if (explicit) return findExecutable('claude', explicit, undefined, platform, exists);
+  const onPath = findExecutable('claude', undefined, undefined, platform, exists);
+  if (onPath) return onPath;
+  const path = platform === 'win32' ? win32 : posix;
+  const candidates =
+    platform === 'win32'
+      ? [path.join(home, '.local', 'bin', 'claude.exe'), path.join(home, 'AppData', 'Roaming', 'npm', 'claude.cmd')]
+      : [path.join(home, '.local', 'bin', 'claude'), path.join(home, '.claude', 'local', 'claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude', path.join(home, '.npm-global', 'bin', 'claude')];
+  return candidates.find((c) => exists(c)) ?? null;
+}

@@ -156,6 +156,8 @@ export const SHORTCUTS: Array<[string, string]> = [
   ['g then t', 'Event Timeline'],
   ['g then h', 'Helm Releases'],
   ['g then x', 'Certificates'],
+  ['g then u', 'Upgrade Impact'],
+  ['g then n', 'Network Path'],
   ['Ctrl `', 'Toggle the terminal'],
   ['Alt 1…9', 'Switch to a pinned cluster'],
   ['Esc', 'Close a dialog'],

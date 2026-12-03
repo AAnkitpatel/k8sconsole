@@ -5,6 +5,7 @@ import type { AppSettings } from '../../shared/types';
 import { call, errorMessage } from '../lib/api';
 import { Modal, useToast } from '../components/Dialogs';
 import { DataTable, LoadState, useLoad } from '../ecs/common';
+import { OPENCOST_WINDOWS, type OpenCostWindow } from '../../shared/integrations';
 
 const cpu = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(m % 1000 ? 2 : 0)} vCPU` : `${Math.round(m)}m`);
 const bytes = (b: number) => formatBytes(b);
@@ -186,7 +187,62 @@ export function CostView({ namespace, settings, onSettings }: { namespace: strin
             ))}
         </>
       )}
+      <OpenCostPanel />
     </div>
+  );
+}
+
+/** Actual allocation from OpenCost, when it runs in the cluster. Renders nothing otherwise. */
+function OpenCostPanel() {
+  const status = useLoad(() => call('metrics:integrations'), []);
+  const [win, setWin] = useState<OpenCostWindow>('7d');
+  const [aggregate, setAggregate] = useState<'namespace' | 'controller' | 'node'>('namespace');
+  const have = !!status.data?.openCost;
+  const data = useLoad(() => (have ? call('opencost:allocation', win, aggregate) : Promise.resolve(null)), [have, win, aggregate]);
+  if (!have) return null;
+  const total = (data.data?.lines ?? []).reduce((a, l) => a + l.totalCost, 0);
+  const pct = (v?: number) => (v === undefined ? '' : `${Math.round(v * 100)}%`);
+  return (
+    <section className="mon-section" data-testid="opencost-panel">
+      <div className="view-header">
+        <h3>OpenCost allocation</h3>
+        <span className="muted">
+          {status.data!.openCost!.service} · actual cost from your cloud prices{data.data ? ` · ${formatMoney(total, 'USD')} over ${win}` : ''}
+        </span>
+        <div className="spacer" />
+        <div className="segmented" role="radiogroup" aria-label="OpenCost window">
+          {OPENCOST_WINDOWS.map((w) => (
+            <button key={w} role="radio" aria-checked={win === w} className={win === w ? 'active' : ''} onClick={() => setWin(w)}>
+              {w}
+            </button>
+          ))}
+        </div>
+        <select value={aggregate} onChange={(e) => setAggregate(e.target.value as 'namespace')} aria-label="Group by">
+          <option value="namespace">by namespace</option>
+          <option value="controller">by controller</option>
+          <option value="node">by node</option>
+        </select>
+      </div>
+      <LoadState loading={data.loading && !data.data} error={data.error} what="OpenCost allocation" />
+      {data.data && (
+        <DataTable
+          rows={data.data.lines}
+          rowKey={(l) => l.name}
+          testId="opencost-row"
+          initialSort={{ key: 'total', dir: -1 }}
+          cols={[
+            { key: 'name', title: aggregate === 'namespace' ? 'Namespace' : aggregate === 'node' ? 'Node' : 'Controller', render: (l) => <span className="mono">{l.name}</span>, sort: (l) => l.name },
+            { key: 'cpu', title: 'CPU', render: (l) => formatMoney(l.cpuCost, 'USD'), sort: (l) => l.cpuCost },
+            { key: 'ram', title: 'Memory', render: (l) => formatMoney(l.ramCost, 'USD'), sort: (l) => l.ramCost },
+            { key: 'pv', title: 'Storage', render: (l) => formatMoney(l.pvCost, 'USD'), sort: (l) => l.pvCost },
+            { key: 'net', title: 'Network', render: (l) => formatMoney(l.networkCost, 'USD'), sort: (l) => l.networkCost },
+            { key: 'total', title: 'Total', render: (l) => <b>{formatMoney(l.totalCost, 'USD')}</b>, sort: (l) => l.totalCost },
+            { key: 'eff', title: 'Efficiency', render: (l) => <span className="muted">{pct(l.totalEfficiency)}</span>, sort: (l) => l.totalEfficiency ?? -1 },
+          ]}
+          empty="OpenCost has no allocation data for this window yet."
+        />
+      )}
+    </section>
   );
 }
 
