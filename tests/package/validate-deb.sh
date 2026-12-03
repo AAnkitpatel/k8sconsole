@@ -2,7 +2,9 @@
 # Runs INSIDE a disposable Ubuntu container (see README "Package validation").
 # Mounts: /pkg (dist dir), /src (repo, read-only), /node (Node.js install, read-only). Network: host (for the k3s test cluster).
 set -uo pipefail
-DEB=$(ls /pkg/k8sconsole_*_amd64.deb | head -1)
+# The newest version when several packages are in dist/ (override with K8SC_DEB=/pkg/<file>).
+DEB=${K8SC_DEB:-$(ls /pkg/k8sconsole_*_amd64.deb | sort -V | tail -1)}
+echo "Validating $DEB"
 PKG=k8sconsole
 PASS=0
 FAIL=0

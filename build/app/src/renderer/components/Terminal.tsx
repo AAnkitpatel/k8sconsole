@@ -5,9 +5,13 @@ import '@xterm/xterm/css/xterm.css';
 import type { KubeObject } from '../../shared/types';
 import { call, errorMessage, on } from '../lib/api';
 
-export function PodTerminal({ pod, dark }: { pod: KubeObject; dark: boolean }) {
-  const containers: string[] = useMemo(() => (pod.spec?.containers ?? []).map((c: any) => c.name), [pod]);
-  const [container, setContainer] = useState(containers[0] ?? '');
+export function PodTerminal({ pod, dark, initialContainer }: { pod: KubeObject; dark: boolean; initialContainer?: string }) {
+  // Regular containers first, then ephemeral debug containers.
+  const containers: string[] = useMemo(() => [...(pod.spec?.containers ?? []), ...(pod.spec?.ephemeralContainers ?? [])].map((c: any) => c.name), [pod]);
+  const [container, setContainer] = useState(initialContainer ?? containers[0] ?? '');
+  useEffect(() => {
+    if (initialContainer) setContainer(initialContainer);
+  }, [initialContainer]);
   const [state, setState] = useState<'connecting' | 'open' | 'closed'>('connecting');
   const [generation, setGeneration] = useState(0);
   const host = useRef<HTMLDivElement>(null);
@@ -79,7 +83,7 @@ export function PodTerminal({ pod, dark }: { pod: KubeObject; dark: boolean }) {
     <div className="terminal-pane">
       <div className="toolbar">
         <select value={container} onChange={(e) => setContainer(e.target.value)} aria-label="Container">
-          {containers.map((c) => (
+          {(containers.includes(container) ? containers : [...containers, container]).map((c) => (
             <option key={c}>{c}</option>
           ))}
         </select>

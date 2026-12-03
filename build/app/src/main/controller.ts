@@ -19,7 +19,7 @@ import { buildSuggestions } from './terminal-setup';
 import Anthropic from '@anthropic-ai/sdk';
 import { randomUUID } from 'node:crypto';
 import { Assistant } from './assistant';
-import { FeatureService } from './features';
+import { FeatureService, redactChangeForAssistant } from './features';
 import type { AssistantStatus } from '../shared/types';
 import { AwsWorkspace } from './aws/controller';
 import { ecsAssistantHost } from './aws/assistant-tools';
@@ -31,6 +31,9 @@ import { McpServer, newMcpToken } from './mcp';
 import { READ_ONLY_TOOLS, runAssistantTool, validateToolInput, type AssistantToolHost } from './assistant';
 import { isValidImageRef, type ImageScan } from '../shared/images';
 import type { GitOpsAction } from '../shared/gitops';
+import { ChangeTracker } from './changes';
+import { addDebugContainer, clusterIssues, listCertificates, ObjectSearch, setImages } from './insights';
+import type { ChangeQuery, ChangeTrackerStatus } from '../shared/changes';
 
 export interface Dialogs {
   pickFile(): Promise<string | null>;
@@ -98,6 +101,8 @@ export class AppController {
   private mcp: McpServer | null = null;
   private mcpError: string | undefined;
   private readonly mcpCalls: Array<{ at: number; tool: string; ok: boolean }> = [];
+  private changes: ChangeTracker | null = null;
+  private readonly search = new ObjectSearch(() => this.requireSession().rest, () => this.requireSession().discovery);
 
   constructor(private readonly deps: ControllerDeps) {
     this.settings = new SettingsStore(join(deps.userDataDir, 'settings.json'));
@@ -266,6 +271,7 @@ export class AppController {
       this.settings.update({ lastContextId: contextId });
       this.setStatus({ state: 'connected', serverVersion: version.gitVersion, platform: version.platform, namespaces, canListNamespaces: canList });
       this.startHealthCheck();
+      this.applyChangeTracking();
     } catch (err) {
       this.session = null;
       this.setStatus({ state: 'error', error: describeConnectError(err) });
@@ -296,9 +302,38 @@ export class AppController {
     this.execs.stopAll();
     this.monitor?.stop(true);
     this.monitor = null;
+    this.changes?.stop();
+    this.changes = null;
+    this.search.clear();
     if (this.session) this.portForwards.stopForContext(this.session.contextId);
     this.session = null;
     this.setStatus({ contextId: null, state: 'disconnected', error: undefined, namespaces: [], canListNamespaces: false });
+  }
+
+  /** Starts or stops recording change history to match the setting (cluster-wide when namespaces can be listed). */
+  private applyChangeTracking(): void {
+    const s = this.session;
+    const want = !!s && this.settings.get().changeTracking;
+    if (!want) {
+      this.changes?.stop();
+      this.changes = null;
+      return;
+    }
+    if (this.changes) return;
+    this.changes = new ChangeTracker(s!.rest, s!.discovery, { namespace: this.status.canListNamespaces ? undefined : s!.defaultNamespace }).start();
+  }
+
+  private changeStatus(): ChangeTrackerStatus {
+    return this.changes?.status() ?? { enabled: false, count: 0, kinds: [], scope: 'cluster' };
+  }
+
+  private async issues(namespace?: string) {
+    const s = this.requireSession();
+    const ns = namespace && isValidName(namespace) ? namespace : undefined;
+    return clusterIssues(s.rest, s.discovery, ns, {
+      gitops: async () => (await listGitOps(s.rest, s.discovery, ns)).items,
+      certificates: async () => (await listCertificates(s.rest, s.discovery, ns)).certificates,
+    });
   }
 
   shutdown(): void {
@@ -335,6 +370,25 @@ export class AppController {
           const s = this.requireSession();
           const r = await clusterCost(s.rest, s.discovery, this.monitor?.current ?? null, this.settings.get().costPrices, ns);
           return { prices: r.prices, total: r.total, capacity: r.capacity, byNamespace: r.byNamespace.slice(0, 20), byWorkload: r.byWorkload.slice(0, 30), recommendations: r.recommendations.slice(0, 20), notes: r.notes };
+        },
+        issues: async (ns?: string) => {
+          const r = await this.issues(ns);
+          return { checkedAt: new Date(r.checkedAt).toISOString(), notes: r.notes, issues: r.issues.slice(0, 50) };
+        },
+        changes: async (q: { namespace?: string; kind?: string; name?: string; since?: number }) => {
+          const st = this.changeStatus();
+          if (!st.enabled) return { note: 'Change history is turned off in Settings.', changes: [] };
+          const list = this.changes!.list({ ...q, limit: 100 });
+          return {
+            recordingSince: st.startedAt ? new Date(st.startedAt).toISOString() : undefined,
+            scope: st.scope,
+            changes: list.map((c) => ({ at: new Date(c.at).toISOString(), type: c.type, kind: c.kind, namespace: c.namespace, name: c.name, by: c.actor, summary: c.summary, changes: c.changes.slice(0, 20).map(redactChangeForAssistant) })),
+          };
+        },
+        certificates: async (ns?: string) => {
+          const s = this.requireSession();
+          const r = await listCertificates(s.rest, s.discovery, ns && isValidName(ns) ? ns : undefined);
+          return { notes: r.notes, certificates: r.certificates.slice(0, 100), certManager: r.certManager.slice(0, 100) };
         },
         images: async (ns?: string) => {
           const s = this.requireSession();
@@ -407,6 +461,7 @@ export class AppController {
     'settings:update': (patch) => {
       const out = this.settings.update(patch);
       if (patch && ('kubeconfigFiles' in patch || 'kubeconfigFolders' in patch)) this.refreshSources();
+      if (patch && 'changeTracking' in patch) this.applyChangeTracking();
       return out;
     },
 
@@ -722,6 +777,28 @@ export class AppController {
       this.imageScans.set(img, scan);
       return scan;
     },
+
+    'issues:list': (ns) => this.issues(ns ? String(ns) : undefined),
+    'changes:list': (q) => {
+      const query: ChangeQuery = {};
+      if (q && typeof q === 'object') {
+        if (typeof q.namespace === 'string' && isValidName(q.namespace)) query.namespace = q.namespace;
+        if (typeof q.kind === 'string' && /^[A-Za-z]{1,63}$/.test(q.kind)) query.kind = q.kind;
+        if (typeof q.name === 'string' && isValidName(q.name)) query.name = q.name;
+        if (typeof q.since === 'number' && Number.isFinite(q.since)) query.since = q.since;
+        if (typeof q.search === 'string') query.search = q.search.slice(0, 200);
+        if (typeof q.limit === 'number' && Number.isFinite(q.limit)) query.limit = q.limit;
+      }
+      return this.changes?.list(query) ?? [];
+    },
+    'changes:status': () => this.changeStatus(),
+    'certs:list': (ns) => {
+      const s = this.requireSession();
+      return listCertificates(s.rest, s.discovery, ns && isValidName(String(ns)) ? String(ns) : undefined);
+    },
+    'action:setImage': (ref, ns, name, changes, dryRun) => setImages(this.requireSession().rest, this.validateRef(ref), String(ns), String(name), Array.isArray(changes) ? changes.map((c) => ({ container: String(c?.container), image: String(c?.image), init: !!c?.init })) : [], !!dryRun),
+    'action:debugPod': (ns, pod, target, image) => addDebugContainer(this.requireSession().rest, String(ns), String(pod), { image: image ? String(image) : this.settings.get().debugImage, target: target ? String(target) : undefined }),
+    'search:objects': (query, ns) => this.search.search(String(query ?? ''), ns && isValidName(String(ns)) ? String(ns) : undefined),
 
     'extensions:list': () => ({ ...this.extensions.list(this.settings.get().disabledExtensions), folder: this.extensions.folder }),
     'extensions:installFile': async () => {

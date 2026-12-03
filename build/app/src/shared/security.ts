@@ -1,7 +1,11 @@
 import type { KubeObject } from './types';
+import { finalizeFindings, runAudit } from './audit';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
-export type Category = 'workload' | 'access' | 'network' | 'namespace';
+export type Category = 'workload' | 'access' | 'network' | 'namespace' | 'reliability' | 'efficiency';
+
+/** Categories that make up the security score; reliability and efficiency are reported separately. */
+export const SECURITY_CATEGORIES: Category[] = ['workload', 'access', 'network', 'namespace'];
 
 export interface SecurityFix {
   /** Human description of the change. */
@@ -23,6 +27,8 @@ export interface Finding {
   detail: string;
   remediation: string;
   fix?: SecurityFix;
+  /** CIS Kubernetes Benchmark and NSA/CISA references. */
+  framework?: string[];
 }
 
 export interface SecurityReport {
@@ -31,6 +37,8 @@ export interface SecurityReport {
   counts: Record<Severity, number>;
   findings: Finding[];
   scanned: { workloads: number; roles: number; bindings: number; namespaces: number };
+  /** Findings per category (security, reliability and efficiency). */
+  categories?: Record<Category, number>;
 }
 
 export const SEVERITY_WEIGHT: Record<Severity, number> = { critical: 25, high: 10, medium: 4, low: 1 };
@@ -196,17 +204,36 @@ export interface ScanInput {
   namespaces: KubeObject[];
   networkPolicies: KubeObject[];
   services: KubeObject[];
+  configMaps?: KubeObject[];
+  secrets?: KubeObject[];
+  pvcs?: KubeObject[];
+  pvs?: KubeObject[];
+  pdbs?: KubeObject[];
+  hpas?: KubeObject[];
+  ingresses?: KubeObject[];
+  serverVersion?: string;
+  /** Run the extra audit rules (reliability, efficiency, removed APIs, more security checks). Default true. */
+  audit?: boolean;
 }
 
 export function runSecurityScan(input: ScanInput, now = Date.now()): SecurityReport {
   const workloads = input.workloads.filter((w) => WORKLOAD_KINDS.has(w.kind!) && !(w.kind === 'Pod' && isControlled(w)) && !(w.kind === 'ReplicaSet' && isControlled(w)) && !(w.kind === 'Job' && isControlled(w)));
-  const findings = [
+  const core = [
     ...workloads.flatMap(scanWorkload),
     ...scanRbac(input.roles, input.bindings),
     ...scanNetwork(input.namespaces, input.networkPolicies, input.services),
   ];
+  const extra = input.audit === false ? [] : runAudit({ ...input, workloads: input.workloads }, now);
+  const seen = new Set(core.map((f) => f.id));
+  const all = [...core, ...extra.filter((f) => !seen.has(f.id))];
+  const everything = [...input.workloads, ...input.roles, ...input.bindings, ...input.services, ...(input.configMaps ?? []), ...(input.secrets ?? []), ...(input.pvcs ?? []), ...(input.pvs ?? []), ...(input.pdbs ?? []), ...(input.hpas ?? []), ...(input.ingresses ?? []), ...input.namespaces];
+  const findings = finalizeFindings(all, everything, input.namespaces);
   const order: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3 };
   findings.sort((a, b) => order[a.severity] - order[b.severity] || a.id.localeCompare(b.id));
-  const { score, counts } = scoreFindings(findings);
-  return { scannedAt: now, score, counts, findings, scanned: { workloads: workloads.length, roles: input.roles.length, bindings: input.bindings.length, namespaces: input.namespaces.length } };
+  // The score reflects security only; counts and categories cover every finding.
+  const { score } = scoreFindings(findings.filter((f) => SECURITY_CATEGORIES.includes(f.category)));
+  const { counts } = scoreFindings(findings);
+  const categories = { workload: 0, access: 0, network: 0, namespace: 0, reliability: 0, efficiency: 0 } as Record<Category, number>;
+  for (const f of findings) categories[f.category]++;
+  return { scannedAt: now, score, counts, findings, categories, scanned: { workloads: workloads.length, roles: input.roles.length, bindings: input.bindings.length, namespaces: input.namespaces.length } };
 }

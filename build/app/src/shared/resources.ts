@@ -99,7 +99,7 @@ export function resourcePath(ref: Pick<ResourceRef, 'apiVersion' | 'plural' | 'n
     p += `/${encodeURIComponent(name)}`;
   }
   if (subresource !== undefined) {
-    if (!/^(status|scale|log|eviction|exec|portforward|proxy)$/.test(subresource)) throw new Error(`Invalid subresource: ${subresource}`);
+    if (!/^(status|scale|log|eviction|exec|portforward|proxy|ephemeralcontainers)$/.test(subresource)) throw new Error(`Invalid subresource: ${subresource}`);
     p += `/${subresource}`;
   }
   return p;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { stringify } from 'yaml';
-import type { Finding, SecurityReport, Severity } from '../../shared/security';
+import { SECURITY_CATEGORIES, type Finding, type SecurityReport, type Severity } from '../../shared/security';
 import { call, errorMessage } from '../lib/api';
 import { useDialogs, useToast } from '../components/Dialogs';
 import type { NavigateTarget } from '../components/DetailsPanel';
@@ -50,6 +50,11 @@ function FindingRow({ f, onNavigate, onFixed }: { f: Finding; onNavigate: (t: Na
           {f.target.kind} {f.target.namespace ? `${f.target.namespace}/` : ''}
           {f.target.name}
         </span>
+        {f.framework?.map((fw) => (
+          <span key={fw} className="tag tag-framework" title="Benchmark control this check maps to">
+            {fw}
+          </span>
+        ))}
         {f.fix && <span className="tag">fix available</span>}
       </button>
       {open && (
@@ -91,6 +96,7 @@ export function SecurityView({ namespace, onNavigate }: { namespace: string; onN
   const [loading, setLoading] = useState(false);
   const [sev, setSev] = useState<Set<Severity>>(new Set(SEV));
   const [category, setCategory] = useState<string>('all');
+  const [group, setGroup] = useState<'all' | 'security' | 'reliability' | 'efficiency'>('all');
   const [text, setText] = useState('');
 
   const scan = useCallback(() => {
@@ -107,16 +113,17 @@ export function SecurityView({ namespace, onNavigate }: { namespace: string; onN
 
   const shown = useMemo(() => {
     const q = text.toLowerCase();
-    return (report?.findings ?? []).filter((f) => sev.has(f.severity) && (category === 'all' || f.category === category) && (!q || `${f.title} ${f.target.name} ${f.rule}`.toLowerCase().includes(q)));
-  }, [report, sev, category, text]);
+    return (report?.findings ?? []).filter((f) => sev.has(f.severity) && (group === 'all' || (group === 'security' ? (SECURITY_CATEGORIES as readonly string[]).includes(f.category) : f.category === group)) && (category === 'all' || f.category === category) && (!q || `${f.title} ${f.target.name} ${f.rule}`.toLowerCase().includes(q)));
+  }, [report, sev, category, group, text]);
+  const groupCount = (g: 'security' | 'reliability' | 'efficiency') => (report?.findings ?? []).filter((f) => (g === 'security' ? (SECURITY_CATEGORIES as readonly string[]).includes(f.category) : f.category === g)).length;
 
   const grade = (s: number) => (s >= 90 ? 'Strong' : s >= 70 ? 'Fair' : s >= 40 ? 'Weak' : 'At risk');
 
   return (
     <div className="security-view">
       <div className="view-header">
-        <h1>Security Scan</h1>
-        <span className="muted">{namespace ? `namespace ${namespace}` : 'all namespaces'} · read-only checks of pod security, access control and network exposure</span>
+        <h1>Cluster Audit</h1>
+        <span className="muted">{namespace ? `namespace ${namespace}` : 'all namespaces'} · read-only checks of security, reliability, efficiency and removed APIs</span>
         <div className="spacer" />
         <button className="btn btn-sm btn-primary" onClick={scan} disabled={loading} data-testid="rescan">
           {loading ? 'Scanning…' : 'Rescan'}
@@ -128,7 +135,7 @@ export function SecurityView({ namespace, onNavigate }: { namespace: string; onN
         <>
           <div className="cards">
             <div className={`card score-card ${report.score >= 90 ? 'card-ok' : report.score >= 70 ? 'card-warn' : 'card-error'}`}>
-              <div className="card-title">Posture score</div>
+              <div className="card-title">Security score</div>
               <div className="card-value" data-testid="security-score">
                 {report.score}
                 <span className="muted score-of">/100</span>
@@ -146,12 +153,21 @@ export function SecurityView({ namespace, onNavigate }: { namespace: string; onN
             ))}
           </div>
           <div className="toolbar mon-pad sec-filters">
+            <div className="segmented" role="radiogroup" aria-label="Check group">
+              {(['all', 'security', 'reliability', 'efficiency'] as const).map((g) => (
+                <button key={g} role="radio" aria-checked={group === g} className={group === g ? 'active' : ''} onClick={() => setGroup(g)} data-testid={`audit-group-${g}`}>
+                  {g === 'all' ? `All (${report.findings.length})` : `${g[0].toUpperCase()}${g.slice(1)} (${groupCount(g)})`}
+                </button>
+              ))}
+            </div>
             <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
               <option value="all">All categories</option>
               <option value="workload">Workloads</option>
               <option value="access">Access control</option>
               <option value="network">Network</option>
               <option value="namespace">Namespaces</option>
+              <option value="reliability">Reliability</option>
+              <option value="efficiency">Efficiency</option>
             </select>
             <input className="search" placeholder="Filter findings…" value={text} onChange={(e) => setText(e.target.value)} aria-label="Filter findings" />
             <span className="muted">

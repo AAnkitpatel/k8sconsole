@@ -15,6 +15,11 @@ import { PodTerminal } from './Terminal';
 import { ResourceTable, objectKey } from './ResourceTable';
 import { GraphView } from './GraphView';
 import { nodeId, type ResourceGraph } from '../../shared/graph';
+import { TRACKED_KINDS } from '../../shared/changes';
+import { isValidImageRef } from '../../shared/images';
+import { CompareDialog } from './CompareDialog';
+import { ChangeList } from '../views/ChangesView';
+import { useLoad } from '../ecs/common';
 
 export interface NavigateTarget {
   kind: string;
@@ -23,7 +28,105 @@ export interface NavigateTarget {
   name: string;
 }
 
-type Tab = 'overview' | 'yaml' | 'events' | 'relations' | 'logs' | 'shell';
+type Tab = 'overview' | 'yaml' | 'events' | 'relations' | 'changes' | 'logs' | 'shell';
+
+const IMAGE_KINDS = new Set(['Deployment', 'StatefulSet', 'DaemonSet', 'ReplicaSet', 'CronJob']);
+
+function ChangesTab({ object }: { object: KubeObject }) {
+  const q = { kind: object.kind, namespace: object.metadata.namespace, name: object.metadata.name, limit: 200 };
+  const data = useLoad(() => Promise.all([call('changes:list', q), call('changes:status')]), [object.kind, object.metadata.namespace, object.metadata.name], 5000);
+  const [records, st] = data.data ?? [[], null];
+  if (data.error) return <div className="inline-error">{data.error}</div>;
+  if (st && !st.enabled) return <div className="empty">Change history is turned off in Settings.</div>;
+  return (
+    <div className="changes-tab" data-testid="changes-tab">
+      {records.length === 0 ? (
+        <p className="muted">No changes since {st?.startedAt ? new Date(st.startedAt).toLocaleTimeString() : 'connecting'}. Changes made from now on (by anyone or any tool) appear here as field diffs.</p>
+      ) : (
+        <ChangeList records={records} compact />
+      )}
+    </div>
+  );
+}
+
+function podSpecOf(o: KubeObject): any {
+  return o.kind === 'CronJob' ? o.spec?.jobTemplate?.spec?.template?.spec : o.spec?.template?.spec;
+}
+
+function SetImageDialog({ object, refInfo, onClose }: { object: KubeObject; refInfo: ResourceRef; onClose: () => void }) {
+  const spec = podSpecOf(object) ?? {};
+  const all: Array<{ name: string; image: string; init: boolean }> = [
+    ...(spec.initContainers ?? []).map((c: any) => ({ name: c.name, image: c.image ?? '', init: true })),
+    ...(spec.containers ?? []).map((c: any) => ({ name: c.name, image: c.image ?? '', init: false })),
+  ];
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(all.map((c) => [c.name, c.image])));
+  const [checked, setChecked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const toast = useToast();
+  const changes = all.filter((c) => values[c.name] !== c.image).map((c) => ({ container: c.name, image: values[c.name].trim(), init: c.init }));
+  const invalid = changes.find((c) => !isValidImageRef(c.image));
+  const run = async (dryRun: boolean) => {
+    setBusy(true);
+    try {
+      await call('action:setImage', refInfo, object.metadata.namespace!, object.metadata.name, changes, dryRun);
+      if (dryRun) {
+        setChecked(true);
+        setMsg({ ok: true, text: 'Dry run passed: the API server accepts the new images.' });
+      } else {
+        toast('success', `Updated ${changes.length} image${changes.length === 1 ? '' : 's'} of ${object.metadata.name}${object.kind === 'CronJob' ? ' (used from the next run)' : '; a rollout has started'}`);
+        onClose();
+      }
+    } catch (err) {
+      setMsg({ ok: false, text: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={`Set image · ${object.kind} ${object.metadata.name}`}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn" disabled={busy || !changes.length || !!invalid} onClick={() => void run(true)} data-testid="setimage-dryrun">
+            Dry run
+          </button>
+          <button className="btn btn-primary" disabled={busy || !changes.length || !!invalid || !checked} onClick={() => void run(false)} title={checked ? '' : 'Run a dry run first'} data-testid="setimage-apply">
+            Update
+          </button>
+        </>
+      }
+    >
+      {all.map((c) => (
+        <label key={c.name} className="field">
+          <span>
+            {c.name}
+            {c.init ? ' (init)' : ''}
+          </span>
+          <input
+            value={values[c.name]}
+            onChange={(e) => {
+              setValues((v) => ({ ...v, [c.name]: e.target.value }));
+              setChecked(false);
+              setMsg(null);
+            }}
+            className="mono"
+            spellCheck={false}
+            aria-label={`Image for ${c.name}`}
+            data-testid="setimage-input"
+          />
+        </label>
+      ))}
+      {invalid && <div className="field-error">Invalid image reference: {invalid.image}</div>}
+      <p className="muted">Only the changed containers are patched (like kubectl set image). Run a dry run first; the change is recorded with field manager k8sconsole.</p>
+      {msg && <div className={msg.ok ? 'inline-ok' : 'inline-error pre'}>{msg.text}</div>}
+    </Modal>
+  );
+}
 
 interface Props {
   object: KubeObject;
@@ -634,6 +737,9 @@ export function DetailsPanel({ object, refInfo, discovery, settings, dark, onClo
   const bridge = useCommandBridge();
   const [tab, setTab] = useState<Tab>('overview');
   const [pf, setPf] = useState(false);
+  const [compare, setCompare] = useState(false);
+  const [setImage, setSetImage] = useState(false);
+  const [shellContainer, setShellContainer] = useState<string | undefined>(undefined);
   const { confirm, prompt } = useDialogs();
   const toast = useToast();
   const info = discovery.find((d) => d.apiVersion === refInfo.apiVersion && d.plural === refInfo.plural);
@@ -643,7 +749,8 @@ export function DetailsPanel({ object, refInfo, discovery, settings, dark, onClo
   const name = object.metadata.name;
 
   useEffect(() => {
-    setTab((t) => ((t === 'logs' || t === 'shell') && kind !== 'Pod' ? 'overview' : t));
+    setTab((t) => ((t === 'logs' || t === 'shell') && kind !== 'Pod' ? 'overview' : t === 'changes' && !TRACKED_KINDS.some(([, k]) => k === kind) ? 'overview' : t));
+    setShellContainer(undefined);
   }, [kind, name]);
 
   const guard = async (title: string, message: string, danger = false, typeName = false) =>
@@ -725,6 +832,44 @@ export function DetailsPanel({ object, refInfo, discovery, settings, dark, onClo
       </button>,
     );
   }
+  if (IMAGE_KINDS.has(kind) && verbs.has('patch') && podSpecOf(object)) {
+    actions.push(
+      <button key="setimage" className="btn btn-sm" onClick={() => setSetImage(true)} data-testid="action-setimage">
+        Set Image
+      </button>,
+    );
+  }
+  if (kind === 'Pod' && object.status?.phase === 'Running') {
+    actions.push(
+      <button key="debug" className="btn btn-sm" data-testid="action-debug" title="Add an ephemeral debug container that shares the pod's process namespace" onClick={async () => {
+        const target = object.spec?.containers?.[0]?.name;
+        const ok = await confirm({
+          title: 'Debug pod',
+          message: `Add an ephemeral debug container (${settings.debugImage}) to ${name}${target ? `, sharing the processes of container ${target}` : ''}? Ephemeral containers cannot be removed: it stays in the pod spec until the pod is replaced. The image is set in Settings.`,
+          confirmLabel: 'Add debug container',
+        });
+        if (!ok) return;
+        try {
+          toast('info', 'Starting the debug container…');
+          const r = await call('action:debugPod', ns!, name, target);
+          setShellContainer(r.container);
+          setTab('shell');
+          toast('success', `Debug container ${r.container} is running`);
+        } catch (err) {
+          toast('error', `Debug failed: ${errorMessage(err)}`);
+        }
+      }}>
+        Debug
+      </button>,
+    );
+  }
+  if (verbs.has('list')) {
+    actions.push(
+      <button key="compare" className="btn btn-sm" onClick={() => setCompare(true)} data-testid="action-compare">
+        Compare
+      </button>,
+    );
+  }
   if (kind === 'Pod') {
     actions.push(
       <button key="evict" className="btn btn-sm" onClick={async () => {
@@ -753,6 +898,7 @@ export function DetailsPanel({ object, refInfo, discovery, settings, dark, onClo
     ['events', 'Events'],
     ['relations', 'Relations'],
   ];
+  if (TRACKED_KINDS.some(([, k]) => k === kind)) tabs.push(['changes', 'Changes']);
   if (kind === 'Pod') tabs.push(['logs', 'Logs'], ['shell', 'Shell']);
 
   return (
@@ -784,9 +930,12 @@ export function DetailsPanel({ object, refInfo, discovery, settings, dark, onClo
         {tab === 'events' && <EventsTab object={object} />}
         {tab === 'relations' && <RelationsTab key={objectKey(object)} object={object} onNavigate={onNavigate} />}
         {tab === 'logs' && kind === 'Pod' && <LogViewer key={objectKey(object)} pod={object} defaultTail={settings.logTailLines} defaultTimestamps={settings.logTimestamps} />}
-        {tab === 'shell' && kind === 'Pod' && <PodTerminal key={objectKey(object)} pod={object} dark={dark} />}
+        {tab === 'changes' && <ChangesTab object={object} />}
+        {tab === 'shell' && kind === 'Pod' && <PodTerminal key={objectKey(object)} pod={object} dark={dark} initialContainer={shellContainer} />}
       </div>
       {pf && <PortForwardDialog object={object} onClose={() => setPf(false)} />}
+      {compare && <CompareDialog object={object} refInfo={refInfo} onClose={() => setCompare(false)} />}
+      {setImage && <SetImageDialog object={object} refInfo={refInfo} onClose={() => setSetImage(false)} />}
     </aside>
   );
 }

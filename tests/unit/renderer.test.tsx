@@ -154,3 +154,88 @@ describe('ErrorBoundary', () => {
     onError.mockRestore();
   });
 });
+
+describe('v1.5 views', () => {
+  const bridge = (values: Record<string, unknown>) => {
+    const calls: Array<[string, unknown[]]> = [];
+    (window as any).k8sc = {
+      invoke: async (m: string, ...args: unknown[]) => {
+        calls.push([m, args]);
+        return m in values ? { ok: true, value: typeof values[m] === 'function' ? (values[m] as any)(...args) : values[m] } : { ok: false, error: `unexpected ${m}` };
+      },
+      on: () => () => undefined,
+    };
+    return calls;
+  };
+
+  it('ranks palette commands and ignores keys typed into fields', async () => {
+    const { rankCommands, isTyping } = await import('../../build/app/src/renderer/components/CommandPalette');
+    const cmds = ['Pods', 'Pod Disruption Budgets', 'Deployments', 'Port Forwards'].map((label) => ({ id: label, label, group: 'g', run: () => undefined }));
+    expect(rankCommands(cmds, 'pod').map((c) => c.label)).toEqual(['Pods', 'Pod Disruption Budgets']);
+    expect(rankCommands(cmds, 'port fo').map((c) => c.label)).toEqual(['Port Forwards']);
+    expect(rankCommands(cmds, '')).toHaveLength(4);
+    const input = document.createElement('input');
+    expect(isTyping({ target: input } as unknown as KeyboardEvent)).toBe(true);
+    expect(isTyping({ target: document.body } as unknown as KeyboardEvent)).toBe(false);
+  });
+
+  it('opens the palette list, filters, and runs the chosen command with Enter', async () => {
+    const { CommandPalette } = await import('../../build/app/src/renderer/components/CommandPalette');
+    bridge({ 'search:objects': [] });
+    const run = vi.fn();
+    render(<CommandPalette open onClose={() => undefined} commands={[{ id: 'a', label: 'Issues', group: 'Go to', run }, { id: 'b', label: 'Overview', group: 'Go to', run: () => undefined }]} namespace="" connected={false} onOpenObject={() => undefined} />);
+    fireEvent.change(screen.getByTestId('palette-input'), { target: { value: 'iss' } });
+    expect(screen.getAllByTestId('palette-item')).toHaveLength(1);
+    fireEvent.keyDown(screen.getByTestId('palette-input'), { key: 'Enter' });
+    expect(run).toHaveBeenCalled();
+  });
+
+  it('lists issues and sends the issue to the assistant', async () => {
+    const { IssuesView } = await import('../../build/app/src/renderer/views/IssuesView');
+    bridge({
+      'issues:list': {
+        checkedAt: Date.now(),
+        notes: [],
+        issues: [{ id: 'CrashLoopBackOff:Deployment/shop/web', severity: 'critical', reason: 'CrashLoopBackOff', title: 'Crash loop', message: 'back-off', target: { apiVersion: 'apps/v1', kind: 'Deployment', namespace: 'shop', name: 'web' }, pods: ['web-1'], hint: 'Read the logs' }],
+      },
+    });
+    const onAsk = vi.fn();
+    const onNavigate = vi.fn();
+    render(<IssuesView namespace="" onNavigate={onNavigate} onAsk={onAsk} />);
+    await screen.findByTestId('issue-row');
+    fireEvent.click(screen.getByTestId('issue-ask'));
+    expect(onAsk.mock.calls[0][0]).toContain('Crash loop on Deployment shop/web');
+    fireEvent.click(screen.getByTestId('issue-open'));
+    expect(onNavigate).toHaveBeenCalledWith({ kind: 'Deployment', apiVersion: 'apps/v1', namespace: 'shop', name: 'web' });
+  });
+
+  it('shows recorded changes with their field diffs', async () => {
+    const { ChangesView } = await import('../../build/app/src/renderer/views/ChangesView');
+    const { DEFAULT_SETTINGS } = await import('../../build/app/src/shared/types');
+    bridge({
+      'changes:status': { enabled: true, startedAt: Date.now() - 60000, count: 1, kinds: [{ kind: 'Deployment', state: 'live' }], scope: 'cluster' },
+      'changes:list': [{ id: 1, at: Date.now(), type: 'MODIFIED', apiVersion: 'apps/v1', kind: 'Deployment', namespace: 'shop', name: 'web', changes: [{ path: 'spec.replicas', before: 2, after: 3 }], summary: ['replicas 2 → 3'], actor: 'kubectl' }],
+    });
+    render(<ChangesView namespace="" settings={DEFAULT_SETTINGS} onNavigate={() => undefined} onSettings={() => undefined} />);
+    await screen.findByText('replicas 2 → 3');
+    expect(screen.getByText('by kubectl')).toBeTruthy();
+    fireEvent.click(screen.getByText('replicas 2 → 3'));
+    expect(screen.getByTestId('field-changes').textContent).toContain('spec.replicas');
+  });
+
+  it('compares two objects side by side and ignores server fields', async () => {
+    const { CompareDialog } = await import('../../build/app/src/renderer/components/CompareDialog');
+    const a = mk('web', 'staging', { spec: { replicas: 2, template: { spec: { containers: [{ name: 'app', image: 'web:1' }] } } } });
+    const b = mk('web', 'prod', { spec: { replicas: 5, template: { spec: { containers: [{ name: 'app', image: 'web:1' }] } } } });
+    bridge({ 'cluster:status': { namespaces: ['prod', 'staging'] }, 'resource:list': (req: any) => (req.namespace === 'prod' ? [b] : [a]), 'resource:get': b });
+    render(<CompareDialog object={a} refInfo={{ apiVersion: 'apps/v1', kind: 'Deployment', plural: 'deployments', namespaced: true }} onClose={() => undefined} />);
+    await act(async () => undefined);
+    fireEvent.change(screen.getByTestId('compare-namespace'), { target: { value: 'prod' } });
+    await act(async () => undefined);
+    fireEvent.change(screen.getByTestId('compare-name'), { target: { value: 'web' } });
+    await screen.findByTestId('compare-diff');
+    expect(screen.getByTestId('compare-summary').textContent).toBe('1 field differ.');
+    expect(document.querySelector('.diff-del')?.textContent).toContain('replicas: 2');
+    expect(document.querySelector('.diff-add')?.textContent).toContain('replicas: 5');
+  });
+});

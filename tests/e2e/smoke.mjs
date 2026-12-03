@@ -43,6 +43,9 @@ const claude = kubeconfig
       { blocks: [{ type: 'text', text: 'Let me look at the pods. ' }, { type: 'tool_use', id: 'e1', name: 'list_resources', input: { kind: 'pods', namespace: 'k8sc-demo' } }], stop: 'tool_use' },
       { blocks: [{ type: 'text', text: '**crasher** exits with code 3 right after start.' }, { type: 'tool_use', id: 'e2', name: 'propose_change', input: { summary: 'Label the config for review', yaml: 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: app-config\n  namespace: k8sc-demo\n  labels: {e2e: reviewed}\n' } }], stop: 'tool_use' },
       { blocks: [{ type: 'text', text: 'I prepared a change for your review.' }], stop: 'end_turn' },
+      // "Ask Assistant" on an issue starts a new conversation.
+      { blocks: [{ type: 'tool_use', id: 'e3', name: 'cluster_issues', input: { namespace: 'k8sc-demo' } }], stop: 'tool_use' },
+      { blocks: [{ type: 'text', text: 'Root cause: the crasher container exits with code 3.' }], stop: 'end_turn' },
     ])
   : null;
 const env = { ...process.env, HOME: join(tmp, 'home'), K8SC_USER_DATA_DIR: join(tmp, 'userData'), K8SC_ALLOW_MULTIPLE: '1' };
@@ -211,6 +214,8 @@ try {
       await win.waitForTimeout(800);
       await snap(win, { path: join(shots, '10-terminal.png') });
       await win.keyboard.press('Control+U');
+      // Later screenshots are taken without the terminal (it shows this machine's prompt).
+      await win.getByRole('button', { name: 'Hide terminal' }).click();
     });
 
     await step('relations tab shows the object graph', async () => {
@@ -236,7 +241,7 @@ try {
       await snap(win, { path: join(shots, '14-timeline.png') });
     });
 
-    await step('security scan with expandable findings', async () => {
+    await step('cluster audit with expandable findings', async () => {
       await win.getByTestId('nav-security').click();
       await win.getByTestId('security-score').waitFor({ timeout: 30000 });
       await win.getByTestId('finding').first().waitFor({ timeout: 30000 });
@@ -273,6 +278,93 @@ try {
       await snap(win, { path: join(shots, '18-assistant.png') });
       await win.getByRole('dialog', { name: 'Review proposed change' }).locator('.modal-footer').getByRole('button', { name: 'Close' }).click();
       await win.getByTestId('toggle-assistant').click();
+    });
+
+    await step('issues queue: ranked problems and Ask Assistant', async () => {
+      // Screenshots without the terminal (it shows this machine's prompt).
+      if (await win.getByRole('button', { name: 'Hide terminal' }).isVisible()) await win.getByRole('button', { name: 'Hide terminal' }).click();
+      await win.getByTestId('nav-issues').click();
+      const row = win.getByTestId('issue-row').filter({ hasText: 'crasher' }).first();
+      await row.waitFor({ timeout: 60000 });
+      await snap(win, { path: join(shots, '19-issues.png') });
+      await row.getByTestId('issue-ask').click();
+      await win.getByTestId('assistant-log').filter({ hasText: 'Investigate this issue' }).waitFor({ timeout: 10000 });
+      await win.locator('.msg-tools .tag').filter({ hasText: 'Checked issues' }).waitFor({ timeout: 30000 });
+      await win.getByTestId('assistant-log').filter({ hasText: 'Root cause: the crasher container exits with code 3.' }).waitFor({ timeout: 30000 });
+      await snap(win, { path: join(shots, '20-ask-assistant.png') });
+      await win.getByTestId('toggle-assistant').click();
+    });
+
+    await step('change history: a scale shows up as a field diff; set image dry run; compare', async () => {
+      await win.getByTestId('nav-deployments').click();
+      await win.getByTestId('resource-row').filter({ hasText: 'web' }).first().click();
+      const scaleTo = async (n) => {
+        await win.getByRole('button', { name: 'Scale' }).click();
+        await win.locator('.modal input').fill(String(n));
+        await win.locator('.modal').getByRole('button', { name: 'Scale' }).click();
+        await win.locator('.modal').waitFor({ state: 'detached' });
+      };
+      await scaleTo(3);
+      await win.getByRole('tab', { name: 'Changes' }).click();
+      await win.getByTestId('change-row').filter({ hasText: 'replicas 2 → 3' }).waitFor({ timeout: 20000 });
+      await scaleTo(2);
+      await win.getByTestId('change-row').filter({ hasText: 'replicas 3 → 2' }).waitFor({ timeout: 20000 });
+      await win.getByTestId('action-setimage').click();
+      await win.getByTestId('setimage-input').first().fill('busybox:1.36.1');
+      await win.getByTestId('setimage-dryrun').click();
+      await win.locator('.modal .inline-ok').filter({ hasText: 'Dry run passed' }).waitFor({ timeout: 15000 });
+      await snap(win, { path: join(shots, '21-set-image.png') });
+      await win.locator('.modal').getByRole('button', { name: 'Cancel' }).click();
+      await win.getByTestId('action-compare').click();
+      await win.getByTestId('compare-namespace').selectOption('kube-system');
+      await win.getByTestId('compare-name').locator('option', { hasText: 'coredns' }).waitFor({ state: 'attached', timeout: 15000 });
+      await win.getByTestId('compare-name').selectOption('coredns');
+      await win.getByTestId('compare-diff').waitFor({ timeout: 15000 });
+      await snap(win, { path: join(shots, '22-compare.png') });
+      await win.locator('.modal-footer').getByRole('button', { name: 'Close' }).click();
+      await win.getByTestId('nav-changes').click();
+      await win.getByTestId('change-row').filter({ hasText: 'replicas 2 → 3' }).first().waitFor({ timeout: 10000 });
+      await win.getByTestId('change-row').filter({ hasText: 'replicas 2 → 3' }).first().locator('.change-main').click();
+      await win.getByTestId('field-changes').first().waitFor();
+      await snap(win, { path: join(shots, '23-change-history.png') });
+    });
+
+    await step('command palette, keyboard navigation and certificates', async () => {
+      await win.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => undefined);
+      await win.keyboard.press('Control+K');
+      await win.getByTestId('command-palette').waitFor();
+      await win.getByTestId('palette-input').fill('certif');
+      await snap(win, { path: join(shots, '24-command-palette.png') });
+      await win.keyboard.press('Enter');
+      await win.getByTestId('certs-view').waitFor();
+      await win.locator('[data-testid="cert-row"], .empty').first().waitFor({ timeout: 20000 });
+      await win.getByTestId('certs-view').click({ position: { x: 5, y: 5 } });
+      await win.keyboard.press('g');
+      await win.keyboard.press('i');
+      await win.getByTestId('issues-view').waitFor();
+      await win.keyboard.press('?');
+      await win.getByTestId('shortcut-help').waitFor();
+      await win.keyboard.press('Escape');
+      await win.getByTestId('shortcut-help').waitFor({ state: 'detached' });
+      await win.keyboard.press('Control+K');
+      await win.getByTestId('palette-input').fill('web');
+      await win.getByTestId('palette-item').filter({ hasText: 'Deployment' }).first().waitFor({ timeout: 15000 });
+      await win.getByTestId('palette-item').filter({ hasText: 'Deployment' }).first().click();
+      await win.locator('.details-title h2').filter({ hasText: 'web' }).waitFor({ timeout: 15000 });
+    });
+
+    await step('debug container: add it to a running pod and get a shell in it', async () => {
+      await win.getByTestId('nav-pods').click();
+      await win.getByTestId('resource-row').filter({ hasText: 'web-' }).filter({ hasText: 'Running' }).first().click();
+      await win.getByTestId('action-debug').click();
+      await win.locator('.modal').getByRole('button', { name: 'Add debug container' }).click();
+      await win.getByText('Connected', { exact: true }).waitFor({ timeout: 120000 });
+      await win.getByLabel('Container').filter({ has: win.locator('option', { hasText: /^debugger-/ }) }).waitFor({ timeout: 15000 });
+      await win.getByTestId('terminal').filter({ hasText: /[#$] *$/m }).waitFor({ timeout: 20000 });
+      await win.getByTestId('terminal').click();
+      await win.keyboard.type('echo DEBUG_$((6*7))\n', { delay: 15 });
+      await win.getByTestId('terminal').filter({ hasText: 'DEBUG_42' }).waitFor({ timeout: 15000 });
+      await snap(win, { path: join(shots, '25-debug-container.png') });
     });
 
     await step('hotbar: pin the cluster and switch with one click', async () => {
