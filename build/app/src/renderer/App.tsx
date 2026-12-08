@@ -36,6 +36,8 @@ import { CertificatesView } from './views/CertificatesView';
 import { UpgradeView } from './views/UpgradeView';
 import { McpConfirm } from './components/McpConfirm';
 import { NetworkPathView } from './views/NetworkPathView';
+import { AddonsView } from './views/AddonsView';
+import { TrafficView } from './views/TrafficView';
 import { CommandPalette, ShortcutHelp, isTyping, type ObjectHit, type PaletteCommand } from './components/CommandPalette';
 
 type View =
@@ -46,6 +48,8 @@ type View =
   | { type: 'certs' }
   | { type: 'upgrade' }
   | { type: 'netpath' }
+  | { type: 'addons' }
+  | { type: 'traffic' }
   | { type: 'monitor' }
   | { type: 'map' }
   | { type: 'timeline' }
@@ -275,7 +279,7 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
   );
   goRef.current = (key: string) => {
     if (ws !== 'kubernetes' || !connected) return false;
-    const views: Record<string, View> = { o: { type: 'overview' }, i: { type: 'issues' }, m: { type: 'monitor' }, c: { type: 'changes' }, a: { type: 'security' }, t: { type: 'timeline' }, h: { type: 'helm' }, x: { type: 'certs' }, u: { type: 'upgrade' }, n: { type: 'netpath' } };
+    const views: Record<string, View> = { o: { type: 'overview' }, i: { type: 'issues' }, m: { type: 'monitor' }, c: { type: 'changes' }, a: { type: 'security' }, t: { type: 'timeline' }, h: { type: 'helm' }, x: { type: 'certs' }, u: { type: 'upgrade' }, n: { type: 'netpath' }, e: { type: 'addons' }, r: { type: 'traffic' } };
     if (views[key]) {
       setView(views[key]);
       return true;
@@ -297,6 +301,8 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
       go('certs', 'Certificates', { type: 'certs' }, 'g x');
       go('upgrade', 'Upgrade Impact', { type: 'upgrade' }, 'g u');
       go('netpath', 'Network Path', { type: 'netpath' }, 'g n');
+      go('traffic', 'Traffic', { type: 'traffic' }, 'g r');
+      go('addons', 'Add-ons', { type: 'addons' }, 'g e');
       go('access', 'Access', { type: 'access' });
       go('crds', 'Custom Resources', { type: 'crds' });
       go('helm', 'Helm Releases', { type: 'helm' }, 'g h');
@@ -413,12 +419,14 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
               {navButton({ type: 'certs' }, 'Certificates', 'nav-certs')}
               {navButton({ type: 'upgrade' }, 'Upgrade Impact', 'nav-upgrade')}
               {navButton({ type: 'netpath' }, 'Network Path', 'nav-netpath')}
+              {navButton({ type: 'traffic' }, 'Traffic', 'nav-traffic')}
               {navButton({ type: 'access' }, 'Access', 'nav-access')}
             </div>
           )}
           {connected && (
             <div className="nav-group">
               <div className="nav-group-title">Extensions</div>
+              {navButton({ type: 'addons' }, 'Add-ons', 'nav-addons')}
               {navButton({ type: 'crds' }, 'Custom Resources')}
               {navButton({ type: 'helm' }, 'Helm Releases')}
               {navButton({ type: 'portforwards' }, 'Port Forwards')}
@@ -506,6 +514,8 @@ function Workspace({ settings, setSettings }: { settings: AppSettings; setSettin
           {connected && view.type === 'changes' && <ChangesView key={status.contextId ?? ''} namespace={namespace} settings={settings} onNavigate={navigate} onSettings={setSettings} />}
           {connected && view.type === 'certs' && <CertificatesView key={status.contextId ?? ''} namespace={namespace} onNavigate={navigate} />}
           {connected && view.type === 'upgrade' && <UpgradeView key={status.contextId ?? ''} serverVersion={status.serverVersion} onNavigate={navigate} />}
+          {connected && view.type === 'addons' && <AddonsView key={status.contextId ?? ''} namespace={namespace} onNavigate={navigate} />}
+          {connected && view.type === 'traffic' && <TrafficView key={status.contextId ?? ''} namespace={namespace} />}
           {connected && view.type === 'netpath' && <NetworkPathView key={status.contextId ?? ''} namespace={namespace} namespaces={status.namespaces} />}
           {connected && view.type === 'monitor' && <MonitorView key={status.contextId ?? ''} namespace={namespace} />}
           {connected && view.type === 'map' && <ClusterMapView key={status.contextId ?? ''} namespace={namespace} onNavigate={navigate} />}

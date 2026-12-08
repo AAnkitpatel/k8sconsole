@@ -24,7 +24,7 @@ mkdirSync(join(app, 'out'), { recursive: true });
 for (const d of ['main', 'preload', 'renderer']) cpSync(join(root, 'build', 'out', d), join(app, 'out', d), { recursive: true });
 
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-const appPkg = { name: pkg.name, productName: pkg.productName, version: pkg.version, description: pkg.description, license: pkg.license, author: pkg.author, homepage: pkg.homepage, main: 'out/main/main.js' };
+const appPkg = { name: pkg.name, productName: pkg.productName, desktopName: pkg.desktopName, version: pkg.version, description: pkg.description, license: pkg.license, author: pkg.author, homepage: pkg.homepage, main: 'out/main/main.js' };
 writeFileSync(join(app, 'package.json'), JSON.stringify(appPkg, null, 2));
 
 // node-pty: runtime JavaScript (no tests or source maps) plus the native binaries for the target platform only.

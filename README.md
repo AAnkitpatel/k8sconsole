@@ -12,6 +12,8 @@
 
 ## Highlights
 
+The complete list, with the version that added each feature, is in [docs/FEATURES.md](docs/FEATURES.md).
+
 | Area | What you get |
 |---|---|
 | **Clusters** | Every context from `~/.kube/config`, `$KUBECONFIG`, added files and folders, or pasted YAML. Files are watched for changes. Works with client certificates, tokens, exec plugins (EKS/GKE/AKS/kubelogin), OIDC and proxies. Connections recover automatically. |
@@ -28,6 +30,8 @@
 | **Certificates** | Every TLS certificate in Secrets with expiry, names, issuer, the Ingresses that use it and its cert-manager status. Only metadata reaches the window. |
 | **Upgrade Impact** | Pick a newer Kubernetes version and see what breaks first: manifests and tools still writing removed API versions, Helm releases whose stored manifests use them, clients the API server has seen calling deprecated APIs, kubelets that would fall outside the supported version skew, and CRDs with unserved stored versions. Also the one-minor-at-a-time upgrade path. |
 | **Network Path** | Can this pod reach that pod or Service? Evaluates the NetworkPolicies on both sides (selectors, namespaces, IP blocks, named ports) and names the policy and rule that allows or blocks the traffic, for every backend of a Service. |
+| **Traffic** | Live requests per second, 5xx error rates and p95 latency between workloads, as a graph and a table, from Istio or Cilium Hubble metrics in your Prometheus. Dropped flows (Hubble) are shown too. Nothing is installed: it reads the metrics through the Kubernetes API server. |
+| **Add-ons** | cert-manager, Argo Rollouts, Gateway API and KEDA in one view, detected automatically: certificates and issuers, canary and blue-green rollouts with their step and weight, gateways and the routes they accepted, scaled objects and their triggers. Broken references are called out, such as a route to a Service that does not exist, a missing issuer, or a ScaledObject whose target is gone. |
 | **Compare & debug** | Compare any two objects side by side (for example staging vs production), set container images with a dry run, and add an ephemeral debug container to a running pod with a shell in it. |
 | **Command palette** | Ctrl/⌘+K to jump to any view, kind, namespace, cluster or object by name. `g` shortcuts (`g i` Issues, `g p` Pods…), `/` to filter, `?` for the full list. |
 | **Access** | "Who can…?" answers, a permission matrix for any user, group or service account, your own access, and a visual Role/binding editor. |
@@ -48,8 +52,12 @@ Download from the [latest release](https://github.com/AAnkitpatel/k8sconsole/rel
 | Platform | File | How |
 |---|---|---|
 | **Linux** (Ubuntu 22.04+, Debian 12+, x86-64) | `k8sconsole_<version>_amd64.deb` | `sudo apt install ./k8sconsole_<version>_amd64.deb`, then run `k8sconsole` or open it from the applications menu. Remove with `sudo apt remove k8sconsole`. |
+| **Linux** (Fedora 39+, RHEL 9+, openSUSE, x86-64) | `k8sconsole-<version>.x86_64.rpm` | `sudo dnf install ./k8sconsole-<version>.x86_64.rpm` (or `zypper install`). Remove with `sudo dnf remove k8sconsole`. |
+| **Linux** (any distribution, x86-64) | `K8sConsole-<version>-linux-x86_64.AppImage` | `chmod +x K8sConsole-*.AppImage` and run it. Needs FUSE 2 (`libfuse2`); without it, run it with `--appimage-extract-and-run`. |
 | **macOS** (Apple Silicon or Intel) | `K8sConsole-<version>-mac-arm64.dmg` / `-mac-x64.dmg` | Open the `.dmg` and drag K8sConsole to Applications. Until releases are notarized by Apple, the first launch shows *“Apple could not verify ‘K8sConsole’ is free of malware”*. Click **Done**, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**, then confirm. You only do this once per version. Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/K8sConsole.app`. |
 | **Windows** 10/11 (x64) | `K8sConsole-<version>-win-x64.exe` (installer) or `.zip` (portable) | Run the installer; it installs for your user only, without admin rights. It isn't code-signed yet, so in the SmartScreen prompt choose **More info → Run anyway**. Remove it from *Settings → Apps*. |
+
+Each release also includes a Homebrew cask (`k8sconsole.rb`) and winget manifests (`AAnkitpatel.K8sConsole*.yaml`), which point at the files above, for package-manager repositories.
 
 Every release includes signed build provenance and a software bill of materials (see [SECURITY.md](SECURITY.md#verify-your-download)). Verify a download against `SHA256SUMS.txt`, for example `sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux), `shasum -a 256 <file>` (macOS) or `Get-FileHash <file>` (Windows).
 

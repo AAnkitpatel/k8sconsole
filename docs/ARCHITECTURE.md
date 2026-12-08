@@ -15,6 +15,7 @@
 │ upgrade.ts        upgrade impact inputs; Helm release decoding (identities only)         │
 │ netpath.ts        network path check inputs (pods, namespaces, NetworkPolicies)          │
 │ integrations.ts   Prometheus / OpenCost via the API server service proxy (GET only)      │
+│ addons.ts         cert-manager, Argo Rollouts, Gateway API, KEDA objects (read-only)     │
 │ terminal*.ts      node-pty sessions; zsh/bash bootstrap; kubectl suggestions             │
 │ helm.ts           helm CLI via execFile: releases, repos, search, install/upgrade        │
 │ settings.ts       atomic 0600 JSON settings with schema sanitizing                        │
@@ -64,6 +65,8 @@ Pure, unit-tested modules used by both processes:
 | `netpath.ts` | NetworkPolicy evaluation: label selectors, namespace selectors, IP blocks, named ports and ranges |
 | `images.ts` | Trivy result normalisation; pivots by vulnerability and by fix |
 | `integrations.ts` | Prometheus/OpenCost detection, proxy paths, response parsing |
+| `addons.ts` | Add-on catalogue and per-kind summaries: health, columns, problems and broken references |
+| `traffic.ts` | Istio and Hubble PromQL, edge merging (rate, 5xx share, p95, drops), graph layering |
 | `format.ts`, `validation.ts`, `resources.ts` | Status summaries, quantities, manifest validation, safe REST path building |
 | `api.ts`, `types.ts` | The typed IPC contract shared by all three layers |
 

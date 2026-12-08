@@ -118,6 +118,15 @@ describe('issues', () => {
     expect(issuePrompt(crash)).toContain('Deployment shop/web');
   });
 
+  it('reports one issue when pods of a workload are in different image pull stages', () => {
+    const pull = (name: string, reason: string): KubeObject => ({ ...crashPod(name), status: { phase: 'Pending', containerStatuses: [{ name: 'app', ready: false, restartCount: 0, state: { waiting: { reason, message: 'pull failed' } } }] } });
+    const issues = detectIssues({ pods: [pull('web-7d9f8c6b5-a', 'ErrImagePull'), pull('web-7d9f8c6b5-b', 'ImagePullBackOff')] }, NOW);
+    const rows = issues.filter((i) => i.title === 'Image cannot be pulled');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].target.name).toBe('web');
+    expect(rows[0].pods).toEqual(['web-7d9f8c6b5-a', 'web-7d9f8c6b5-b']);
+  });
+
   it('reports bad images, unschedulable pods and stuck pending pods but not young ones', () => {
     const p = (name: string, status: any, created = 30): KubeObject => ({ apiVersion: 'v1', kind: 'Pod', metadata: { name, namespace: 'a', creationTimestamp: ago(created) }, spec: {}, status });
     expect(podProblems(p('x', { phase: 'Pending', containerStatuses: [{ name: 'c', state: { waiting: { reason: 'ImagePullBackOff' } } }] }), NOW)[0].reason).toBe('ImagePullBackOff');
