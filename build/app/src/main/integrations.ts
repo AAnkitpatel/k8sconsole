@@ -22,6 +22,7 @@ import {
   type PromSeries,
   type ServiceTarget,
 } from '../shared/integrations';
+import { buildTrafficEdges, hubbleQueries, istioQueries, MESH_PRESENCE_QUERY, TRAFFIC_WINDOWS, type TrafficEdge, type TrafficWindow } from '../shared/traffic';
 import { refFor, safeList } from './kube/inventory';
 import { describeApiError } from './kube/resources';
 import type { KubeRest } from './kube/rest';
@@ -121,5 +122,38 @@ export class Integrations {
     const agg = ['namespace', 'controller', 'node'].includes(aggregate) ? aggregate : 'namespace';
     const j = await this.get(t, '/allocation/compute', { window: w, aggregate: agg, accumulate: 'true' });
     return { service: formatServiceTarget(t), window: w, aggregate: agg, lines: parseOpenCost(j) };
+  }
+
+  /** Service-to-service traffic from Istio and Hubble metrics over the last `window`. */
+  async traffic(namespace: string | undefined, window: TrafficWindow): Promise<{ service: string; window: TrafficWindow; meshes: { istio: boolean; hubble: boolean }; edges: TrafficEdge[]; notes: string[] }> {
+    const ns = namespace && isValidName(namespace) ? namespace : undefined;
+    const w = TRAFFIC_WINDOWS.includes(window) ? window : '5m';
+    const t = await this.prometheus();
+    const present = await this.query(MESH_PRESENCE_QUERY);
+    const names = new Set(present.map((s) => s.labels.__name__));
+    const meshes = { istio: names.has('istio_requests_total'), hubble: names.has('hubble_flows_processed_total') || names.has('hubble_http_requests_total') };
+    const notes: string[] = [];
+    // One failing query (for example a missing histogram) should not hide the others.
+    const q = async (promql: string, what: string) => {
+      try {
+        return await this.query(promql);
+      } catch (err) {
+        notes.push(`${what}: ${err instanceof Error ? err.message : String(err)}`);
+        return [];
+      }
+    };
+    let istio;
+    if (meshes.istio) {
+      const iq = istioQueries(ns, w);
+      const [total, errors, p95] = await Promise.all([q(iq.total, 'Istio requests'), q(iq.errors, 'Istio errors'), q(iq.p95, 'Istio latency')]);
+      istio = { total, errors, p95 };
+    }
+    let hubble;
+    if (meshes.hubble) {
+      const hq = hubbleQueries(ns, w);
+      const [flows, http, p95] = await Promise.all([q(hq.flows, 'Hubble flows'), names.has('hubble_http_requests_total') ? q(hq.http, 'Hubble HTTP') : [], names.has('hubble_http_requests_total') ? q(hq.p95, 'Hubble latency') : []]);
+      hubble = { flows, http, p95 };
+    }
+    return { service: formatServiceTarget(t), window: w, meshes, edges: buildTrafficEdges({ istio, hubble, namespace: ns }), notes };
   }
 }

@@ -4,6 +4,27 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-03
+
+### Added
+- **Add-ons.** One view for the add-ons most clusters run, detected from their custom resources with nothing to configure:
+  - **cert-manager:** certificates (expiry, renewal, issuer), issuers and cluster issuers (type and ACME server; Let's Encrypt staging is flagged), certificate requests (approved, denied, stuck), and ACME orders and challenges.
+  - **Argo Rollouts:** canary and blue-green rollouts with step, live canary weight and replicas; rollouts waiting for a manual promotion; analysis runs and their metrics.
+  - **Gateway API:** gateway classes, gateways (listeners, addresses, attached routes, certificate reference errors) and HTTP, gRPC, TLS, TCP and UDP routes, with whether each parent Gateway accepted them.
+  - **KEDA:** scaled objects and jobs (target, min and max, triggers, active, fallback, paused) and trigger authentication (credential sources by name only; values are never read).
+  - Broken references are called out: a route to a Service or Gateway that does not exist, a rollout whose canary Service is missing, a ScaledObject whose target is gone, a certificate whose issuer is missing.
+  - Each object links to its YAML and to related objects. Read-only.
+- **Traffic.** Live request rates, 5xx error rates and p95 latency between workloads, drawn as a graph and listed as a table, from Istio (`istio_requests_total`) or Cilium Hubble (flow and HTTP metrics, including dropped flows). The data is read from Prometheus through the existing integration, so nothing is installed. Refreshes every 10 seconds over a 1 m, 5 m, 15 m or 1 h window.
+- **More Linux packages and package-manager manifests.** Releases now include an **.rpm** (Fedora 39+, RHEL 9+, openSUSE) and an **AppImage** (any x86-64 distribution), each installed and tested in a clean container like the .deb. They also include a Homebrew cask (`k8sconsole.rb`) and winget manifests.
+- Assistant and MCP tools `addons_status` and `service_traffic`.
+- Keyboard shortcuts `g e` (Add-ons) and `g r` (Traffic).
+
+### Changed
+- The Linux window identifies itself as `k8sconsole.desktop`, so desktops group it with its launcher (including on Wayland).
+
+### Fixed
+- **Smaller macOS and Windows downloads.** The installers also packed the build's own dependencies (about 60 MB that the app never loads), because the packager fell back to the repository's `node_modules`. The app archive now contains only the app, as in the .deb, and the build fails if that ever changes.
+
 ## [1.6.0] - 2026-12-03
 
 ### Added
@@ -105,6 +126,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - Security Scan with fixes, Access (who-can, permission matrix, role editor), Helm, and the AI Assistant
 
 [Unreleased]: https://github.com/AAnkitpatel/k8sconsole/compare/v1.5.0...HEAD
+[1.7.0]: https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.7.0
 [1.6.0]: https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.6.0
 [1.5.0]: https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.5.0
 [1.4.0]: https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.4.0

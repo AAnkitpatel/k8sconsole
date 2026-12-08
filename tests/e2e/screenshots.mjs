@@ -7,6 +7,7 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { mockClaude } from '../unit/mock-claude.ts';
+import { seedAddons, unseedAddons } from './fixtures/addons.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const out = join(root, 'website/assets/screens');
@@ -15,6 +16,8 @@ const tmp = mkdtempSync(join(tmpdir(), 'k8sc-shots-'));
 // Present the disposable cluster as "demo" in screenshots.
 const kc = readFileSync(process.env.K8SC_TEST_KUBECONFIG, 'utf8').replaceAll('k3s-disposable', 'demo');
 writeFileSync(join(tmp, 'kubeconfig.yaml'), kc, { mode: 0o600 });
+// Demo cert-manager, Argo Rollouts, Gateway API and KEDA objects plus Istio traffic (removed at the end).
+const seeded = seedAddons(process.env.K8SC_TEST_KUBECONFIG, { demoProblems: true });
 
 const claude = await mockClaude([
   { blocks: [{ type: 'text', text: 'Let me check the pods and recent events in k8sc-demo. ' }, { type: 'tool_use', id: 's1', name: 'list_resources', input: { kind: 'pods', namespace: 'k8sc-demo' } }, { type: 'tool_use', id: 's2', name: 'get_events', input: { namespace: 'k8sc-demo' } }], stop: 'tool_use' },
@@ -44,6 +47,8 @@ const win = await app.firstWindow();
 await win.setViewportSize({ width: 1440, height: 900 });
 const shot = async (name) => {
   await win.waitForTimeout(700);
+  // Notifications are transient; keep them out of the website pictures.
+  await win.addStyleTag({ content: '.toasts { display: none !important; }' });
   await win.screenshot({ path: join(out, `${name}.png`) });
   console.log('captured', name);
 };
@@ -89,6 +94,31 @@ try {
   await win.keyboard.press('Control+U');
   await win.getByTestId('toggle-terminal').click();
 
+  if (seeded) await win.getByTestId('namespace-select').selectOption('');
+  await win.getByTestId('nav-issues').click();
+  await win.getByTestId('issue-row').nth(seeded ? 3 : 0).waitFor({ timeout: 90000 });
+  await shot('issues');
+
+  await win.getByTestId('nav-upgrade').click();
+  await win.locator('[data-testid="upgrade-finding"], [data-testid="upgrade-clear"]').first().waitFor({ timeout: 60000 });
+  await win.getByTestId('upgrade-finding').first().locator('.issue-main').click().catch(() => undefined);
+  await shot('upgrade');
+
+  if (seeded) {
+    await win.getByTestId('namespace-select').selectOption('k8sc-addons');
+    await win.getByTestId('nav-traffic').click();
+    await win.getByTestId('traffic-graph').waitFor({ timeout: 60000 });
+    await win.getByTestId('traffic-edge-row').filter({ hasText: 'payments' }).first().click();
+    await shot('traffic');
+
+    await win.getByTestId('nav-addons').click();
+    await win.getByTestId('addon-tab-gateway-api').click();
+    await win.getByTestId('addon-row').filter({ hasText: 'catalog-api' }).click();
+    await win.getByTestId('addon-details').waitFor();
+    await shot('addons');
+    await win.getByTestId('namespace-select').selectOption('k8sc-demo');
+  }
+
   await win.getByTestId('toggle-assistant').click();
   await win.getByRole('button', { name: 'Why are pods failing in this namespace?' }).click();
   await win.getByTestId('assistant-log').filter({ hasText: 'run a dry run' }).waitFor({ timeout: 30000 });
@@ -96,5 +126,6 @@ try {
 } finally {
   await app.close().catch(() => undefined);
   await claude.close();
+  if (seeded) unseedAddons(process.env.K8SC_TEST_KUBECONFIG);
   rmSync(tmp, { recursive: true, force: true });
 }

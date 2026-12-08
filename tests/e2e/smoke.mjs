@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { mockClaude } from '../unit/mock-claude.ts';
+import { seedAddons, unseedAddons } from './fixtures/addons.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const shots = join(root, 'reports/screenshots');
@@ -97,6 +98,15 @@ async function launch() {
   };
 }
 
+// Add-on CRDs must exist before the app connects, so discovery includes them.
+let seeded = false;
+if (kubeconfig) {
+  try {
+    seeded = seedAddons(kubeconfig);
+  } catch (err) {
+    console.log('  (add-on fixtures not seeded:', String(err?.stderr ?? err?.message ?? err).slice(0, 300), ')');
+  }
+}
 const app = await launch();
 let failed = false;
 try {
@@ -431,6 +441,41 @@ try {
       await snap(win, { path: join(shots, '27-network-path.png') });
     });
 
+    await step('add-ons (cert-manager, Argo Rollouts, Gateway API, KEDA) and live traffic', async () => {
+      await win.getByTestId('nav-addons').click();
+      await win.getByTestId('addons-view').waitFor();
+      if (!seeded) {
+        await win.getByTestId('addons-none').waitFor({ timeout: 30000 });
+        await win.getByTestId('nav-traffic').click();
+        await win.locator('[data-testid="traffic-no-prometheus"], [data-testid="traffic-no-mesh"], [data-testid="traffic-graph"]').first().waitFor({ timeout: 30000 });
+        return;
+      }
+      await win.getByTestId('namespace-select').selectOption('k8sc-addons');
+      await win.getByTestId('addon-row').filter({ hasText: 'admin-tls' }).waitFor({ timeout: 30000 });
+      assert.ok(Number(await win.getByTestId('addon-errors').textContent()) >= 1);
+      await win.getByTestId('addon-row').filter({ hasText: 'admin-tls' }).click();
+      await win.getByTestId('addon-details').getByText('Issuer internal-ca does not exist.').waitFor();
+      await snap(win, { path: join(shots, '30-addons-cert-manager.png') });
+      await win.getByTestId('addon-tab-argo-rollouts').click();
+      await win.getByTestId('addon-row').filter({ hasText: 'storefront' }).click();
+      await win.getByTestId('addon-details').getByText(/manual promotion/).waitFor();
+      await win.getByTestId('addon-tab-gateway-api').click();
+      await win.getByTestId('addon-row').filter({ hasText: 'catalog-api' }).click();
+      await win.getByTestId('addon-details').getByText(/search does not exist/).first().waitFor();
+      await snap(win, { path: join(shots, '31-addons-gateway-api.png') });
+      await win.getByTestId('addon-tab-keda').click();
+      await win.getByTestId('addon-row').filter({ hasText: 'order-worker' }).first().waitFor();
+      await win.getByTestId('addon-details').waitFor({ state: 'detached' });
+      await win.getByTestId('nav-traffic').click();
+      await win.getByTestId('traffic-graph').waitFor({ timeout: 60000 });
+      assert.equal(await win.getByTestId('traffic-edge-row').count(), 5);
+      // cart → payments has 0.58 of 6.4 req/s failing (9%): the only failing connection.
+      await win.getByTestId('traffic-failing').filter({ hasText: /^1$/ }).waitFor({ timeout: 20000 });
+      assert.match(await win.getByTestId('traffic-source').textContent(), /Istio/);
+      await snap(win, { path: join(shots, '32-traffic.png') });
+      await win.getByTestId('namespace-select').selectOption('k8sc-demo');
+    });
+
     await step('extensions: install, policy results, and a command typed into the terminal', async () => {
       await win.getByTestId('nav-extensions').click();
       await win.getByTestId('ext-add-json').click();
@@ -517,6 +562,7 @@ try {
 } finally {
   await app.close().catch(() => undefined);
   await claude?.close();
+  if (seeded) unseedAddons(kubeconfig);
   try {
     // The app can still be flushing files while it exits; retry, and never fail the run over cleanup.
     rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });

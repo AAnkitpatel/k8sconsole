@@ -227,6 +227,8 @@ export interface InvokeApi {
   'metrics:integrations': () => import('./integrations').IntegrationStatus;
   'metrics:history': (namespace: string | undefined, range: import('./integrations').HistoryRange) => { service: string; range: string; charts: import('./integrations').HistoryChart[] };
   'opencost:allocation': (window: import('./integrations').OpenCostWindow, aggregate: 'namespace' | 'controller' | 'node') => { service: string; window: string; aggregate: string; lines: import('./integrations').OpenCostLine[] };
+  'addons:list': (namespace?: string) => { addons: import('./addons').AddonReport[]; notes: string[] };
+  'traffic:edges': (namespace: string | undefined, window: import('./traffic').TrafficWindow) => { service: string; window: string; meshes: { istio: boolean; hubble: boolean }; edges: import('./traffic').TrafficEdge[]; notes: string[] };
   'netpath:check': (req: { srcNamespace: string; srcPod: string; dstKind: 'Pod' | 'Service'; dstNamespace: string; dstName: string; port?: number; protocol?: Protocol }) => { source: string; destination: string; service?: string; results: Array<PathResult & { backend: string }>; allowed: boolean; notes: string[] };
 
   'app:info': () => { version: string; electron: string; chrome: string; node: string; platform: string };
@@ -304,6 +306,7 @@ export const INVOKE_METHODS: InvokeMethod[] = [
   'extensions:list', 'extensions:installFile', 'extensions:installJson', 'extensions:remove', 'extensions:setEnabled', 'extensions:findings', 'extensions:openFolder',
   'mcp:status', 'mcp:setEnabled', 'mcp:regenerateToken', 'mcp:setWriteEnabled', 'mcp:pending', 'mcp:answer',
   'issues:list', 'changes:list', 'changes:status', 'certs:list', 'action:setImage', 'action:debugPod', 'search:objects', 'upgrade:impact', 'netpath:check', 'metrics:integrations', 'metrics:history', 'opencost:allocation',
+  'addons:list', 'traffic:edges',
   'app:info', 'app:openExternal',
 ];
 

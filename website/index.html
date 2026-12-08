@@ -485,7 +485,7 @@
         <div class="wrap">
           <span class="eyebrow">Agent-free console for Kubernetes and Amazon ECS</span>
           <h1>See every cluster. Fix what's wrong.</h1>
-          <p class="lead">K8sConsole puts live maps, monitoring, logs, shells, security checks, access control, Helm and an AI assistant into one fast desktop app, for Kubernetes and Amazon ECS. It connects straight from your kubeconfig and your AWS profiles, and installs nothing in your clusters.</p>
+          <p class="lead">K8sConsole puts live maps, a ranked issues queue, monitoring, logs, shells, live traffic, upgrade checks, security audits, Helm and an AI assistant into one fast desktop app, for Kubernetes and Amazon ECS. It connects straight from your kubeconfig and your AWS profiles, and installs nothing in your clusters.</p>
           <div class="cta">
             <a class="btn btn-primary" href="#download"
               ><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16" /></svg> Download</a
@@ -593,7 +593,7 @@
               <ul class="ticks">
                 <li>It never changes your cluster on its own</li>
                 <li>Secret values are never sent; log access is your choice</li>
-                <li>Bring your own Claude API key, stored encrypted on your machine</li>
+                <li>Use your own Claude API key (stored encrypted), or your Claude Code login with no key at all</li>
               </ul>
             </div>
             <div class="shot"><img src="assets/screens/assistant.png" alt="AI Assistant explaining that a pod is crash-looping, with a proposed change ready for review" loading="lazy" width="1440" height="900" /></div>
@@ -601,15 +601,68 @@
 
           <div class="feature flip" id="security">
             <div class="text">
-              <div class="kicker">Security Scan &amp; Access</div>
+              <div class="kicker">Cluster Audit &amp; Access</div>
               <h3>Find risky settings. Fix them in one click.</h3>
-              <p>Checks pod security, RBAC and network exposure, gives a posture score, and explains every finding in plain language. Safe fixes come with the exact patch, a server-side dry run and an apply button.</p>
+              <p>More than 50 checks across security, reliability and efficiency, with CIS Benchmark and NSA/CISA labels and a posture score. Every finding is explained in plain language, and safe fixes come with the exact patch, a server-side dry run and an apply button.</p>
               <ul class="ticks">
                 <li>Privileged containers, host access, root users, missing limits, wildcard roles, exposed services</li>
                 <li>"Who can delete pods here?", a permission matrix for any user, group or service account, and a visual role editor</li>
               </ul>
             </div>
             <div class="shot"><img src="assets/screens/security.png" alt="Security Scan with a posture score, severity counts and an expanded finding offering an automatic fix" loading="lazy" width="1440" height="900" /></div>
+          </div>
+
+          <div class="feature" id="issues">
+            <div class="text">
+              <div class="kicker">Issues &amp; Change History</div>
+              <h3>What's broken right now, and what changed before it broke</h3>
+              <p>One ranked queue of current problems, grouped under the workload that owns them: crash loops, image pull errors, stuck rollouts, Services with no ready pods, unhealthy nodes, expiring certificates. Each issue comes with a next step, and <b>Ask Assistant</b> hands it to the AI for a root cause.</p>
+              <ul class="ticks">
+                <li>Field-level change history with the tool that made each change</li>
+                <li>Compare any two objects, set images with a dry run, add a debug container</li>
+                <li>Ctrl/⌘+K command palette and <code>g</code> shortcuts</li>
+              </ul>
+            </div>
+            <div class="shot"><img src="assets/screens/issues.png" alt="Issues view ranking current problems with a next step for each" loading="lazy" width="1440" height="900" /></div>
+          </div>
+
+          <div class="feature flip" id="upgrade">
+            <div class="text">
+              <div class="kicker">Upgrade Impact &amp; Network Path</div>
+              <h3>Know what breaks before you upgrade</h3>
+              <p>Pick a newer Kubernetes version and see the blockers: manifests and tools still writing removed APIs, Helm releases that could no longer be upgraded or rolled back, clients the API server saw calling deprecated APIs, kubelet version skew and unserved CRD versions.</p>
+              <ul class="ticks">
+                <li>Network Path: can this pod reach that Service? Names the NetworkPolicy and rule that decides</li>
+                <li>Vulnerabilities grouped by CVE or by the package upgrade that fixes the most</li>
+              </ul>
+            </div>
+            <div class="shot"><img src="assets/screens/upgrade.png" alt="Upgrade Impact listing blockers for the next Kubernetes version" loading="lazy" width="1440" height="900" /></div>
+          </div>
+
+          <div class="feature" id="traffic">
+            <div class="text">
+              <div class="kicker">Traffic</div>
+              <h3>Live service-to-service traffic, from the metrics you already have</h3>
+              <p>Requests per second, 5xx error rates and p95 latency between workloads, drawn as a graph and updated every 10 seconds. The data comes from Istio or Cilium Hubble metrics in your Prometheus, read through the Kubernetes API, so there is nothing to install.</p>
+              <ul class="ticks">
+                <li>Failing and degraded connections stand out in red and amber</li>
+                <li>Prometheus history in Monitor and OpenCost allocation in Cost, found automatically</li>
+              </ul>
+            </div>
+            <div class="shot"><img src="assets/screens/traffic.png" alt="Traffic graph of workloads with request rates, errors and latency" loading="lazy" width="1440" height="900" /></div>
+          </div>
+
+          <div class="feature flip" id="addons">
+            <div class="text">
+              <div class="kicker">Add-ons</div>
+              <h3>cert-manager, Argo Rollouts, Gateway API and KEDA at a glance</h3>
+              <p>Certificates and issuers, canary and blue-green rollouts with their step and weight, gateways and the routes they accepted, and autoscalers with their triggers, all detected from the cluster with nothing to set up.</p>
+              <ul class="ticks">
+                <li>Broken references called out: a route to a missing Service, a missing issuer, an autoscaler whose target is gone</li>
+                <li>Read-only, with one click to the YAML of any object</li>
+              </ul>
+            </div>
+            <div class="shot"><img src="assets/screens/addons.png" alt="Add-ons view showing a Gateway API route whose backend Service does not exist" loading="lazy" width="1440" height="900" /></div>
           </div>
 
           <div class="feature">
@@ -651,7 +704,7 @@
           <div class="card">
             <div class="icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M8 12h8M12 8v8" /></svg></div>
             <h4>MCP server</h4>
-            <p>Let Claude Code, Claude Desktop or Cursor read your clusters through K8sConsole: local only, token-protected, read-only.</p>
+            <p>Let Claude Code, Claude Desktop or Cursor read your clusters through K8sConsole: local only and token-protected. Optional write tools run only after you approve each change in the app.</p>
           </div>
           <div class="card">
             <div class="icon"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></svg></div>
@@ -693,6 +746,11 @@
             <h4>Every cluster</h4>
             <p>All your kubeconfigs, kubectl auth plugins, OIDC tokens, proxies and automatic reconnects.</p>
           </div>
+          <div class="card">
+            <div class="icon"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2" /><path d="M8 10h8M8 14h5" /></svg></div>
+            <h4>Certificates</h4>
+            <p>Every TLS certificate in your Secrets with its expiry, names, issuer and the Ingresses that use it.</p>
+          </div>
         </div>
       </section>
 
@@ -704,7 +762,7 @@
             <div class="card"><b>Nothing in your cluster</b>K8sConsole talks to the Kubernetes API with your existing credentials. No agents, no operators, no CRDs.</div>
             <div class="card"><b>Credentials never reach the UI</b>Kubeconfigs are read in an isolated background process. The interface runs in a sandbox with no network access.</div>
             <div class="card"><b>Changes are explicit</b>Edits and fixes run a server-side dry run, show what will change and ask before applying. Deletes require typing the name.</div>
-            <div class="card"><b>No telemetry</b>No account, no licence server, no usage tracking. The AI Assistant is off until you add a key.</div>
+            <div class="card"><b>No telemetry</b>No account, no licence server, no usage tracking. The AI Assistant is off until you add a key or choose Claude Code.</div>
           </div>
         </div>
       </section>
@@ -713,30 +771,32 @@
         <div class="wrap download">
           <div>
             <h2>Download K8sConsole</h2>
-            <p class="section-lead">Version 1.4.0 for Linux, macOS and Windows. Free and open source (MIT).</p>
+            <p class="section-lead">Version 1.7.0 for Linux, macOS and Windows. Free and open source (MIT).</p>
             <div class="dl-list">
-              <a class="btn btn-primary" href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.4.0/k8sconsole_1.4.0_amd64.deb">Linux (.deb)</a>
-              <a class="btn btn-primary" href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.4.0/K8sConsole-1.4.0-mac-arm64.dmg">macOS Apple Silicon</a>
-              <a class="btn" href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.4.0/K8sConsole-1.4.0-mac-x64.dmg">macOS Intel</a>
-              <a class="btn btn-primary" href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.4.0/K8sConsole-1.4.0-win-x64.exe">Windows installer</a>
-              <a class="btn" href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.4.0/K8sConsole-1.4.0-win-x64.zip">Windows portable .zip</a>
+              <a class="btn btn-primary" href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.7.0/k8sconsole_1.7.0_amd64.deb">Linux (.deb)</a>
+              <a class="btn" href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.7.0/k8sconsole-1.7.0.x86_64.rpm">Linux (.rpm)</a>
+              <a class="btn" href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.7.0/K8sConsole-1.7.0-linux-x86_64.AppImage">Linux AppImage</a>
+              <a class="btn btn-primary" href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.7.0/K8sConsole-1.7.0-mac-arm64.dmg">macOS Apple Silicon</a>
+              <a class="btn" href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.7.0/K8sConsole-1.7.0-mac-x64.dmg">macOS Intel</a>
+              <a class="btn btn-primary" href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.7.0/K8sConsole-1.7.0-win-x64.exe">Windows installer</a>
+              <a class="btn" href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.7.0/K8sConsole-1.7.0-win-x64.zip">Windows portable .zip</a>
             </div>
-            <pre class="cmd" aria-label="Linux install command"><code>sudo apt install ./k8sconsole_1.4.0_amd64.deb
+            <pre class="cmd" aria-label="Linux install command"><code>sudo apt install ./k8sconsole_1.7.0_amd64.deb
 k8sconsole</code></pre>
             <p class="muted">Optional: <code>kubectl</code> for terminal completion, <code>zsh</code> for inline suggestions (Linux and macOS), <code>helm</code> 3 for Helm features, the <code>aws</code> CLI for the AWS shell tab (ECS Exec shells are built in).</p>
           </div>
           <div class="card">
             <dl class="meta">
               <dt>Version</dt>
-              <dd>1.4.0 · <a href="https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.4.0">release notes</a></dd>
+              <dd>1.7.0 · <a href="https://github.com/AAnkitpatel/k8sconsole/releases/tag/v1.7.0">release notes</a></dd>
               <dt>Linux</dt>
-              <dd>Ubuntu 22.04+ / Debian 12+, x86-64</dd>
+              <dd>.deb for Ubuntu 22.04+ / Debian 12+, .rpm for Fedora 39+ / RHEL 9+ / openSUSE, AppImage for any x86-64 distribution</dd>
               <dt>macOS</dt>
               <dd>Apple Silicon or Intel. Not notarized by Apple yet, so the first launch says Apple “could not verify” the app: click <b>Done</b>, then <b>System Settings → Privacy &amp; Security → Open Anyway</b>. Once per version.</dd>
               <dt>Windows</dt>
               <dd>Windows 10/11, x64. Not code-signed yet: in SmartScreen choose <b>More info → Run anyway</b>.</dd>
               <dt>Checksums</dt>
-              <dd><a href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.4.0/SHA256SUMS.txt">SHA256SUMS.txt</a>, e.g. <code>sha256sum -c SHA256SUMS.txt --ignore-missing</code></dd>
+              <dd><a href="https://github.com/AAnkitpatel/k8sconsole/releases/download/v1.7.0/SHA256SUMS.txt">SHA256SUMS.txt</a>, e.g. <code>sha256sum -c SHA256SUMS.txt --ignore-missing</code></dd>
             </dl>
           </div>
         </div>

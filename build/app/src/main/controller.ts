@@ -40,6 +40,8 @@ import type { ChangeQuery, ChangeTrackerStatus } from '../shared/changes';
 import { collectUpgradeImpact } from './upgrade';
 import { networkPath } from './netpath';
 import { Integrations } from './integrations';
+import { addonInventory } from './addons';
+import type { TrafficWindow } from '../shared/traffic';
 import type { HistoryRange, OpenCostWindow } from '../shared/integrations';
 import { parseMinor } from '../shared/deprecations';
 
@@ -465,6 +467,14 @@ export class AppController {
         openCost: async (window: string, aggregate: string) => {
           const r = await this.integrations().openCost(window as OpenCostWindow, aggregate as 'namespace');
           return { ...r, lines: r.lines.slice(0, 40) };
+        },
+        addons: async (ns?: string) => {
+          const s = this.requireSession();
+          return addonInventory(s.rest, s.discovery, ns && isValidName(ns) ? ns : undefined);
+        },
+        traffic: async (ns: string | undefined, window: string) => {
+          const r = await this.integrations().traffic(ns, window as TrafficWindow);
+          return { ...r, edges: r.edges.slice(0, 50) };
         },
         networkPath: async (req: Parameters<typeof networkPath>[2]) => {
           const s = this.requireSession();
@@ -901,6 +911,11 @@ export class AppController {
     'metrics:integrations': () => this.integrations().status(),
     'metrics:history': (ns, range) => this.integrations().history(ns ? String(ns) : undefined, String(range) as HistoryRange),
     'opencost:allocation': (window, aggregate) => this.integrations().openCost(String(window) as OpenCostWindow, String(aggregate) as 'namespace'),
+    'addons:list': (ns) => {
+      const s = this.requireSession();
+      return addonInventory(s.rest, s.discovery, ns && isValidName(String(ns)) ? String(ns) : undefined);
+    },
+    'traffic:edges': (ns, window) => this.integrations().traffic(ns ? String(ns) : undefined, String(window) as TrafficWindow),
     'netpath:check': (req) => {
       const s = this.requireSession();
       return networkPath(s.rest, s.discovery, req);

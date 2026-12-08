@@ -1,7 +1,8 @@
 {
   "name": "k8sconsole",
   "productName": "K8sConsole",
-  "version": "1.6.0",
+  "desktopName": "k8sconsole.desktop",
+  "version": "1.7.0",
   "description": "Agent-free desktop console for Kubernetes and Amazon ECS",
   "private": true,
   "license": "MIT",

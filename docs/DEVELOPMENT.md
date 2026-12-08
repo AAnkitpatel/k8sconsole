@@ -79,3 +79,5 @@ docker run --rm --network host -v $PWD/dist:/pkg:ro -v $PWD:/src:ro \
   -v "$(dirname "$(dirname "$(which node)")")":/node:ro -v "$(which kubectl)":/usr/local/bin/kubectl:ro \
   -e K8SC_TEST_KUBECONFIG=/src/work/k3s/kubeconfig.yaml ubuntu:24.04 bash /src/tests/package/validate-deb.sh
 ```
+
+The AppImage and .rpm are built with `node build/scripts/package.mjs` on Linux (needs `rpmbuild`, for example `sudo apt install rpm`). Validate them the same way, with the same mounts: `fedora:41 bash /src/tests/package/validate-rpm.sh` and `ubuntu:24.04 bash /src/tests/package/validate-appimage.sh`. Run validations one at a time: the UI test seeds demo add-on objects in the cluster (`tests/e2e/fixtures/addons.mjs`) and removes them afterwards.

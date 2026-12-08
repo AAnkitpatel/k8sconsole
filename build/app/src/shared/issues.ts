@@ -136,7 +136,9 @@ export function detectIssues(input: IssueInput, now = Date.now()): Issue[] {
     const [kind, name] = owner.split('/');
     const target: IssueTarget = { apiVersion: WORKLOAD_API[kind] ?? 'v1', kind, namespace: p.metadata.namespace, name };
     withPodIssues.add(`${kind}/${p.metadata.namespace}/${name}`);
-    add({ id: `${top.reason}:${kind}/${p.metadata.namespace}/${name}`, severity: top.severity, reason: top.reason, title: top.title, message: top.message, target, pods: kind === 'Pod' ? undefined : [p.metadata.name], since: top.since, hint: top.hint });
+    // Pods of one workload in different stages of the same problem (ErrImagePull, then ImagePullBackOff) are one issue.
+    const group = top.reason === 'ErrImagePull' ? 'ImagePullBackOff' : top.reason;
+    add({ id: `${group}:${kind}/${p.metadata.namespace}/${name}`, severity: top.severity, reason: top.reason, title: top.title, message: top.message, target, pods: kind === 'Pod' ? undefined : [p.metadata.name], since: top.since, hint: top.hint });
   }
 
   for (const d of input.deployments ?? []) {

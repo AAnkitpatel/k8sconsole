@@ -332,3 +332,99 @@ describe('v1.6 views', () => {
     expect(screen.getByTestId('fix-details').textContent).toMatch(/Upgrading openssl from 1 to 2 resolves 1 vulnerability in 1 image/);
   });
 });
+
+describe('v1.7 views', () => {
+  const bridge = (values: Record<string, unknown>) => {
+    const calls: Array<[string, unknown[]]> = [];
+    (window as any).k8sc = {
+      invoke: async (m: string, ...args: unknown[]) => {
+        calls.push([m, args]);
+        return m in values ? { ok: true, value: typeof values[m] === 'function' ? (values[m] as any)(...args) : values[m] } : { ok: false, error: `unexpected ${m}` };
+      },
+      on: () => () => undefined,
+    };
+    return calls;
+  };
+  const counts = (o: Partial<Record<string, number>>) => ({ ok: 0, progress: 0, warn: 0, error: 0, unknown: 0, ...o });
+
+  it('shows installed add-ons, filters problems and opens related objects', async () => {
+    const { AddonsView } = await import('../../build/app/src/renderer/views/AddonsView');
+    bridge({
+      'addons:list': () => ({
+        notes: [],
+        addons: [
+          {
+            id: 'cert-manager',
+            title: 'cert-manager',
+            description: 'd',
+            docs: '',
+            installed: true,
+            apis: ['cert-manager.io/v1'],
+            version: 'v1.16.2',
+            kinds: [{ kind: 'Certificate', title: 'Certificates', count: 2, columns: [{ key: 'issuer', title: 'Issuer' }] }],
+            items: [
+              { addon: 'cert-manager', kind: 'Certificate', apiVersion: 'cert-manager.io/v1', namespace: 'shop', name: 'web', health: 'ok', status: 'Ready', columns: { issuer: 'ClusterIssuer/le' }, details: [], problems: [], related: [] },
+              { addon: 'cert-manager', kind: 'Certificate', apiVersion: 'cert-manager.io/v1', namespace: 'shop', name: 'api', health: 'error', status: 'Not ready', columns: { issuer: 'Issuer/gone' }, details: [['Ready', 'False']], problems: ['Issuer gone does not exist.'], related: [{ kind: 'Secret', apiVersion: 'v1', namespace: 'shop', name: 'api-tls' }] },
+            ],
+            counts: counts({ ok: 1, error: 1 }),
+          },
+          { id: 'keda', title: 'KEDA', description: 'k', docs: '', installed: false, apis: [], kinds: [], items: [], counts: counts({}) },
+        ],
+      }),
+    });
+    const nav: any[] = [];
+    render(<AddonsView namespace="" onNavigate={(t) => nav.push(t)} />);
+    await screen.findByText('Issuer gone does not exist.');
+    expect(screen.getByTestId('addon-errors').textContent).toBe('1');
+    expect((screen.getByTestId('addon-tab-keda') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getAllByTestId('addon-row')).toHaveLength(2);
+    fireEvent.click(screen.getByTestId('addons-only-problems'));
+    expect(screen.getAllByTestId('addon-row')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('addon-row'));
+    expect(screen.getByTestId('addon-details').textContent).toContain('Secret shop/api-tls');
+    fireEvent.click(screen.getByText('Secret shop/api-tls'));
+    fireEvent.click(screen.getByTestId('addon-open'));
+    expect(nav).toEqual([
+      { kind: 'Secret', apiVersion: 'v1', namespace: 'shop', name: 'api-tls' },
+      { kind: 'Certificate', apiVersion: 'cert-manager.io/v1', namespace: 'shop', name: 'api' },
+    ]);
+  });
+
+  it('explains when no add-on is installed', async () => {
+    const { AddonsView } = await import('../../build/app/src/renderer/views/AddonsView');
+    bridge({ 'addons:list': { notes: [], addons: [{ id: 'keda', title: 'KEDA', description: 'autoscaling', docs: '', installed: false, apis: [], kinds: [], items: [], counts: counts({}) }] } });
+    render(<AddonsView namespace="" onNavigate={() => undefined} />);
+    expect((await screen.findByTestId('addons-none')).textContent).toContain('KEDA');
+  });
+
+  it('draws traffic edges and changes the window', async () => {
+    const { TrafficView } = await import('../../build/app/src/renderer/views/TrafficView');
+    const calls = bridge({
+      'metrics:integrations': { enabled: true, prometheus: { service: 'monitoring/prometheus:9090', detected: true }, notes: [] },
+      'traffic:edges': (_ns: string, w: string) => ({
+        service: 'monitoring/prometheus:9090',
+        window: w,
+        meshes: { istio: true, hubble: false },
+        notes: [],
+        edges: [
+          { id: 'a', mesh: 'istio', source: { namespace: 'shop', name: 'web' }, destination: { namespace: 'shop', name: 'api' }, rps: 12, unit: 'req/s', errorRate: 0.2, p95Ms: 80 },
+          { id: 'b', mesh: 'istio', source: { namespace: 'shop', name: 'api' }, destination: { namespace: 'shop', name: 'db' }, rps: 3, unit: 'req/s', errorRate: 0 },
+        ],
+      }),
+    });
+    render(<TrafficView namespace="shop" />);
+    await screen.findByTestId('traffic-graph');
+    expect(screen.getAllByTestId('traffic-edge-row')).toHaveLength(2);
+    expect(screen.getByTestId('traffic-failing').textContent).toBe('1');
+    expect(screen.getByTestId('traffic-source').textContent).toContain('Istio');
+    fireEvent.click(screen.getByTestId('traffic-window-15m'));
+    await waitFor(() => expect(calls.some(([m, a]) => m === 'traffic:edges' && a[0] === 'shop' && a[1] === '15m')).toBe(true));
+  });
+
+  it('says when Prometheus has no mesh metrics', async () => {
+    const { TrafficView } = await import('../../build/app/src/renderer/views/TrafficView');
+    bridge({ 'metrics:integrations': { enabled: true, prometheus: { service: 'm/p:9090', detected: true }, notes: [] }, 'traffic:edges': { service: 'm/p:9090', window: '5m', meshes: { istio: false, hubble: false }, notes: [], edges: [] } });
+    render(<TrafficView namespace="" />);
+    expect((await screen.findByTestId('traffic-no-mesh')).textContent).toContain('no Istio or Hubble metrics');
+  });
+});

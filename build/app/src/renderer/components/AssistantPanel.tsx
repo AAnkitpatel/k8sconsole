@@ -30,6 +30,8 @@ const TOOL_LABEL: Record<string, string> = {
   network_path: 'Checked network path',
   prometheus_query: 'Queried Prometheus',
   opencost_allocation: 'Read OpenCost',
+  addons_status: 'Checked add-ons',
+  service_traffic: 'Read service traffic',
   propose_change: 'Prepared a change',
 };
 

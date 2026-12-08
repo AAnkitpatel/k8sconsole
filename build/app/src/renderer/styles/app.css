@@ -2422,3 +2422,116 @@ kbd {
 .prom-chart-error { padding: 12px; }
 .assistant-provider-choice { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin: 10px 0 14px; }
 .assistant-provider-choice p { margin: 4px 0 8px; }
+
+/* Add-ons (cert-manager, Argo Rollouts, Gateway API, KEDA) */
+.addon-tabs {
+  margin: 0 16px 8px;
+  align-self: flex-start;
+  width: fit-content;
+}
+.addon-tabs button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.addon-tab-count {
+  display: inline-block;
+  margin-left: 6px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  font-size: 10.5px;
+  background: var(--error);
+  color: #fff;
+}
+.addon-kinds {
+  margin: 0 16px 8px;
+}
+.chip.chip-btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.addon-problem {
+  color: var(--error);
+}
+.addon-problems div + div {
+  margin-top: 4px;
+}
+.addon-kv th {
+  text-align: left;
+  white-space: nowrap;
+  vertical-align: top;
+  color: var(--text-dim);
+  font-weight: normal;
+  padding-right: 12px;
+}
+.addon-related,
+.addon-list {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+/* Traffic */
+.traffic-graph-wrap {
+  margin: 0 16px 12px;
+  overflow: auto;
+  max-height: 420px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+}
+.traffic-graph .traffic-node rect {
+  fill: var(--bg-elev-2);
+  stroke: var(--border);
+}
+.traffic-graph .traffic-node.external rect {
+  stroke-dasharray: 4 3;
+}
+.traffic-node-name {
+  font-size: 12px;
+  fill: var(--text);
+}
+.traffic-node-ns {
+  font-size: 10.5px;
+  fill: var(--text-dim);
+}
+.traffic-edge {
+  fill: none;
+  opacity: 0.75;
+  cursor: pointer;
+}
+.traffic-edge:hover,
+.traffic-edge.selected {
+  opacity: 1;
+}
+.traffic-edge.selected {
+  filter: drop-shadow(0 0 3px var(--accent));
+}
+.traffic-edge.dropped-only {
+  stroke-dasharray: 5 4;
+}
+.traffic-edge-ok {
+  stroke: var(--ok);
+}
+.traffic-edge-warn {
+  stroke: var(--warn);
+}
+.traffic-edge-error {
+  stroke: var(--error);
+}
+.traffic-arrow-ok {
+  fill: var(--ok);
+}
+.traffic-arrow-warn {
+  fill: var(--warn);
+}
+.traffic-arrow-error {
+  fill: var(--error);
+}
+.traffic-more {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.addon-meta {
+  margin: 0 16px 8px;
+  font-size: 12px;
+}
